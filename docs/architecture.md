@@ -48,11 +48,13 @@ the character **only** through the following two things:
 | Mode | enum | Speed / Heal |
 | SpeedRatio | float | 0..1, current speed / mode limit, drives effect intensity |
 | Resting | bool | resting in place after being dropped |
+| UltCharge | float | 0..1, the ultimate's charge (5d) |
+| UltWindUp | float | 0 normally; rises 0..1 during the short warning before the ultimate fires |
 
 ### PetEvents (one-off C# events on PetController)
 
 Implemented: `Ticked(snapshot)`, `Jumped(fromNormal)`, `Landed(impactSpeed, normal)`, `Grabbed()`,
-`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`. Later: `Dodged(dir)`.
+`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`, `UltCast(mode)`. Later: `Dodged(dir)`.
 
 ### Why this lets the art be swapped
 
@@ -172,6 +174,25 @@ state machine class).
 - The skill beat is a logic event, `PetController.SkillCast` (every `SkillInterval`): FxLayer sprays
   the waves and PetView's `OnSkillCast` plays the raise-the-speaker pose, in sync
 
+## 5a. Ultimate charge (src/core/UltMeter.cs)
+
+- `UltMeter` (core, pure, unit tested) fills with **time**, on every tick. Each charge takes a random time
+  between `UltMinSeconds` and `UltMaxSeconds` (MotionTuning, 120–180 s), drawn again after every release,
+  so the ultimate comes at irregular moments
+- Pushed icons speed it up: `IconPusher.IconsPushed` (one per icon a skill wave starts pushing) is wired by
+  `Main` to `PetController.FeedUlt`, which adds `UltSecondsPerPushedIcon` (2 s) worth of charge per icon.
+  Logic never references the effects; only the composition root connects them
+- When full and auto-release is on, it winds up for `UltWindUpSeconds` (1.2 s), then `PetController.UltCast`
+  fires and the charge empties. A wind-up pauses while the frog is held or resting and carries on after,
+  so being picked up mid-flash delays the ultimate instead of losing it
+- With "Auto ultimate" unchecked in the menu (7) a full charge just waits; checking it again releases it
+- `FrogView` shows the charge on the speaker's indicator light: dim when empty, brighter with a growing
+  halo as it fills, a slow breathing glow when full, a flash that speeds up during the wind-up. The
+  "Ultimate light" export group tunes it. The light and halo use the mode accent, so the look stays the
+  frog's own
+- `UltCast` has no effect of its own yet; the sound-barrier wave that pushes icons comes next
+- `-- --ult-seconds N` fills it in N seconds to try it quickly; `-- --debug-motion` prints `[ult]` lines
+
 ## 5b. Effects layer (src/pet/fx/FxLayer.cs)
 
 - Drawn behind the character (before PetView in the scene tree), but `ProcessPriority = 1` makes it use
@@ -239,8 +260,8 @@ state machine class).
 - `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
   startup (`FrogIcon`, FrogView's palette), so there is no icon file
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
-  pushing", "Hide frog", "Quit", plus the "Restore desktop icons" submenu (5c). It only reports choices;
-  `Main` wires them up
+  pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
+  submenu (5c). It only reports choices; `Main` wires them up
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses

@@ -16,6 +16,7 @@ public partial class PetMenu : Node
 	private const int PauseId = 1;
 	private const int HideId = 2;
 	private const int QuitId = 3;
+	private const int AutoUltId = 4;
 	/// <summary>Restore entries use ids from here up, one per offered snapshot.</summary>
 	private const int RestoreBaseId = 100;
 
@@ -28,6 +29,8 @@ public partial class PetMenu : Node
 	public event Action<bool>? PushingPausedChanged;
 	/// <summary>Argument: true when the frog should be hidden.</summary>
 	public event Action<bool>? HiddenChanged;
+	/// <summary>Argument: true when the ultimate should fire on its own once charged.</summary>
+	public event Action<bool>? AutoUltChanged;
 	public event Action? QuitRequested;
 	/// <summary>The menu is about to open; refresh anything it shows (e.g. <see cref="SetSnapshots"/>).</summary>
 	public event Action? Opening;
@@ -52,6 +55,8 @@ public partial class PetMenu : Node
 		_menu.AddSeparator();
 		_menu.AddCheckItem("Pause icon pushing", PauseId);
 		_menu.AddCheckItem("Hide frog", HideId);
+		_menu.AddCheckItem("Auto ultimate", AutoUltId);
+		_menu.SetItemChecked(_menu.GetItemIndex(AutoUltId), true);
 		_menu.AddSeparator();
 		_menu.AddItem("Quit", QuitId);
 		_menu.IdPressed += OnIdPressed;
@@ -129,6 +134,9 @@ public partial class PetMenu : Node
 				break;
 			case HideId:
 				HiddenChanged?.Invoke(Toggle(HideId));
+				break;
+			case AutoUltId:
+				AutoUltChanged?.Invoke(Toggle(AutoUltId));
 				break;
 			case QuitId:
 				QuitRequested?.Invoke();

@@ -41,6 +41,7 @@ public partial class Main : Node2D
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		_iconPusher.IconsPushed += _pet.FeedUlt;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -50,6 +51,7 @@ public partial class Main : Node2D
 		_input.MenuRequested += _menu.PopupAt;
 		_menu.PushingPausedChanged += OnPushingPausedChanged;
 		_menu.HiddenChanged += OnHiddenChanged;
+		_menu.AutoUltChanged += OnAutoUltChanged;
 		_menu.QuitRequested += OnQuitRequested;
 		_menu.Opening += OnMenuOpening;
 		_menu.RestoreRequested += OnRestoreRequested;
@@ -59,6 +61,7 @@ public partial class Main : Node2D
 
 	public override void _ExitTree()
 	{
+		_iconPusher.IconsPushed -= _pet.FeedUlt;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;
@@ -67,6 +70,7 @@ public partial class Main : Node2D
 		_input.MenuRequested -= _menu.PopupAt;
 		_menu.PushingPausedChanged -= OnPushingPausedChanged;
 		_menu.HiddenChanged -= OnHiddenChanged;
+		_menu.AutoUltChanged -= OnAutoUltChanged;
 		_menu.QuitRequested -= OnQuitRequested;
 		_menu.Opening -= OnMenuOpening;
 		_menu.RestoreRequested -= OnRestoreRequested;
@@ -132,6 +136,8 @@ public partial class Main : Node2D
 	}
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
+
+	private void OnAutoUltChanged(bool on) => _pet.AutoUlt = on;
 
 	/// <summary>
 	/// Hiding freezes the pet where it is (no motion, no skill casts, so nothing is pushed) and makes the

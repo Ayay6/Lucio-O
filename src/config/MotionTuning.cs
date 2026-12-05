@@ -35,6 +35,15 @@ public partial class MotionTuning : Resource
 	/// <summary>Delay after take-off before a jump's cast, so the speaker has swung to aim downward first.</summary>
 	[Export] public float JumpCastDelay { get; set; } = 0.15f;
 
+	[ExportGroup("Ultimate")]
+	/// <summary>Each charge takes a random time between these (s), drawn anew after every release.</summary>
+	[Export] public float UltMinSeconds { get; set; } = 120f;
+	[Export] public float UltMaxSeconds { get; set; } = 180f;
+	/// <summary>Every icon a skill wave pushes adds this many seconds' worth of charge.</summary>
+	[Export] public float UltSecondsPerPushedIcon { get; set; } = 2f;
+	/// <summary>When full, the speaker light flashes this long (s) before the ultimate fires.</summary>
+	[Export] public float UltWindUpSeconds { get; set; } = 1.2f;
+
 	[ExportGroup("Lean")]
 	[Export] public float LeanPerAcceleration { get; set; } = 0.00083f;
 	[Export] public float LeanPerSpeed { get; set; } = 0.00025f;
