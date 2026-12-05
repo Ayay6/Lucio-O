@@ -16,6 +16,7 @@ public partial class PetMenu : Node
 	private const int PauseId = 1;
 	private const int HideId = 2;
 	private const int QuitId = 3;
+	private const int RestoreOnQuitId = 6;
 	/// <summary>Restore entries use ids from here up, one per offered snapshot.</summary>
 	private const int RestoreBaseId = 100;
 
@@ -29,6 +30,8 @@ public partial class PetMenu : Node
 	/// <summary>Argument: true when the frog should be hidden.</summary>
 	public event Action<bool>? HiddenChanged;
 	public event Action? QuitRequested;
+	/// <summary>Argument: true when the icons the pet pushed should be put back on quit.</summary>
+	public event Action<bool>? RestoreOnQuitChanged;
 	/// <summary>The menu is about to open; refresh anything it shows (e.g. <see cref="SetSnapshots"/>).</summary>
 	public event Action? Opening;
 	/// <summary>The user picked a snapshot and confirmed. Argument: its file name.</summary>
@@ -41,6 +44,7 @@ public partial class PetMenu : Node
 
 	public bool PushingPaused => _menu.IsItemChecked(_menu.GetItemIndex(PauseId));
 	public bool Hidden => _menu.IsItemChecked(_menu.GetItemIndex(HideId));
+	public bool RestoreOnQuit => _menu.IsItemChecked(_menu.GetItemIndex(RestoreOnQuitId));
 
 	public override void _Ready()
 	{
@@ -49,6 +53,7 @@ public partial class PetMenu : Node
 		_restoreMenu.IdPressed += OnRestorePressed;
 		_menu.AddChild(_restoreMenu);
 		_menu.AddSubmenuNodeItem("Restore desktop icons", _restoreMenu);
+		_menu.AddCheckItem("Restore icons on quit", RestoreOnQuitId);
 		_menu.AddSeparator();
 		_menu.AddCheckItem("Pause icon pushing", PauseId);
 		_menu.AddCheckItem("Hide frog", HideId);
@@ -103,6 +108,9 @@ public partial class PetMenu : Node
 		}
 	}
 
+	/// <summary>Shows the saved "Restore icons on quit" choice without reporting it as a change.</summary>
+	public void SetRestoreOnQuit(bool on) => _menu.SetItemChecked(_menu.GetItemIndex(RestoreOnQuitId), on);
+
 	/// <summary>Opens the menu with its corner at a screen position (e.g. the cursor).</summary>
 	public void PopupAt(Vector2I screenPosition)
 	{
@@ -132,6 +140,9 @@ public partial class PetMenu : Node
 				break;
 			case QuitId:
 				QuitRequested?.Invoke();
+				break;
+			case RestoreOnQuitId:
+				RestoreOnQuitChanged?.Invoke(Toggle(RestoreOnQuitId));
 				break;
 		}
 	}
