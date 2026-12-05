@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using LucioO.Config;
+using LucioO.Core;
+using LucioO.Pet.Logic.States;
+
+namespace LucioO.Pet.Logic;
+
+/// <summary>
+/// Runs the pet's motion: owns the body, the locomotion state machine and the wander brain,
+/// and publishes a snapshot plus one-shot events each physics tick. Draws nothing.
+/// </summary>
+public partial class PetController : Node
+{
+	[Export] public MotionTuning? Tuning { get; set; }
+
+	/// <summary>Fired every physics tick after motion is integrated.</summary>
+	public event Action<PetSnapshot>? Ticked;
+	/// <summary>Argument: the normal of the surface jumped from.</summary>
+	public event Action<Vector2>? Jumped;
+	/// <summary>Arguments: impact speed into the surface, the surface normal.</summary>
+	public event Action<float, Vector2>? Landed;
+	public event Action? Grabbed;
+	/// <summary>Argument: the throw velocity.</summary>
+	public event Action<Vector2>? Thrown;
+	public event Action<PetMode>? ModeChanged;
+	/// <summary>The speaker sprays its skill (sound waves in speed mode, healing waves in heal mode).</summary>
+	public event Action<PetMode>? SkillCast;
+
+	public PetSnapshot Snapshot { get; private set; }
+	public Locomotion Locomotion { get; private set; }
+	public PetMode Mode { get; private set; } = PetMode.Speed;
+
+	private PetBody? _body;
+	private WanderBrain? _brain;
+	private Dictionary<Locomotion, ILocomotionState> _states = new();
+	private ILocomotionState? _state;
+	private Locomotion _beforeGrab;
+	/// <summary>Set by a throw/drop: the next landing starts a rest, so a pet put on a window stays there a while.</summary>
+	private bool _restOnLanding;
+	private bool _log;
+	private float _untilCast;
+	private float _sinceCast;
+
+	public MotionTuning RequireTuning() =>
+		Tuning ?? throw new InvalidOperationException($"{Name} needs a MotionTuning resource assigned.");
+
+	/// <summary>Starts the pet inside <paramref name="room"/> (window-local), standing mid-floor.</summary>
+	public void Start(Rect2 room)
+	{
+		MotionTuning t = RequireTuning();
+		Rect2 track = room.Grow(-t.BodyRadius);
+		if (Mathf.Min(track.Size.X, track.Size.Y) < 2f * t.CornerRadius)
+		{
+			// Happens under --headless, where there is no real screen.
+			GD.PushWarning($"Room {room.Size} is too small for the pet; not starting.");
+			return;
+		}
+		var world = new SurfaceWorld(room, t.BodyRadius, t.CornerRadius);
+
+		_body = new PetBody(t, world);
+		_body.PlaceOn(world.Room, world.Room.Project(new Vector2(room.GetCenter().X, room.End.Y)));
+		_brain = new WanderBrain(t, seed: (int)Time.GetTicksUsec());
+		_states = new Dictionary<Locomotion, ILocomotionState>
+		{
+			[Locomotion.WallRide] = new WallRideState(),
+			[Locomotion.Airborne] = new AirborneState(),
+			[Locomotion.Landing] = new LandingState(t),
+			[Locomotion.Dragged] = new DraggedState(),
+		};
+		ChangeState(Locomotion.WallRide);
+		Snapshot = _body.ToSnapshot(Locomotion, Mode);
+		// First cast comes sooner than the full interval, so the skill shows right after start.
+		_untilCast = t.SkillInterval * 0.3f;
+		// Run with `-- --debug-motion` to print jumps and landings.
+		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-motion") >= 0;
+		// `-- --start-heal` starts in heal mode, to check heal visuals without waiting for a switch.
+		if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--start-heal") >= 0)
+		{
+			SetMode(PetMode.Heal);
+		}
+	}
+
+	/// <summary>Jump intent from input. Ignored unless the pet is riding a surface.</summary>
+	public void RequestJump()
+	{
+		if (_body is null || _brain is null || !IsOnSurface)
+		{
+			return;
+		}
+		if (_brain.IsResting)
+		{
+			_brain.EndRest(_body);
+		}
+		Jump(_body, _brain.PlanForClick(_body));
+	}
+
+	/// <summary>
+	/// Other apps' windows moved, opened or closed (window-local rectangles). A pet riding a window
+	/// follows it, and falls if that window is gone.
+	/// </summary>
+	public void UpdateObstacles(IReadOnlyList<ObstacleRect> windows)
+	{
+		if (_body is null)
+		{
+			return;
+		}
+		_body.World.SetObstacles(windows);
+		if (IsOnSurface && !_body.RefreshSurface())
+		{
+			ChangeState(Locomotion.Airborne);
+		}
+	}
+
+	/// <summary>The cursor picked the pet up at <paramref name="cursor"/> (window-local).</summary>
+	public void Grab(Vector2 cursor)
+	{
+		if (_body is null || Locomotion == Locomotion.Dragged)
+		{
+			return;
+		}
+		_beforeGrab = Locomotion;
+		_body.BeginDrag(cursor);
+		ChangeState(Locomotion.Dragged);
+		Grabbed?.Invoke();
+	}
+
+	public void DragTo(Vector2 cursor)
+	{
+		if (_body is not null && Locomotion == Locomotion.Dragged)
+		{
+			_body.DragCursor = cursor;
+		}
+	}
+
+	public void ToggleMode() => SetMode(Mode == PetMode.Speed ? PetMode.Heal : PetMode.Speed);
+
+	public void SetMode(PetMode mode)
+	{
+		if (_body is null || mode == Mode)
+		{
+			return;
+		}
+		Mode = mode;
+		_body.ModeSpeedFactor = mode == PetMode.Heal ? RequireTuning().HealSpeedFactor : 1f;
+		_brain?.NotifyModeChanged();
+		ModeChanged?.Invoke(mode);
+	}
+
+	/// <summary>
+	/// Lets go. A click on a riding pet puts it back where it was (and jumps if <paramref name="jump"/>);
+	/// anything else is a throw with the hand's recent velocity (a slow release simply drops it).
+	/// </summary>
+	public void Release(bool wasClick, bool jump = true)
+	{
+		if (_body is null || Locomotion != Locomotion.Dragged)
+		{
+			return;
+		}
+
+		if (wasClick && _beforeGrab is Locomotion.WallRide or Locomotion.Landing)
+		{
+			// Barely moved: put it back where it was riding and jump from there.
+			_body.ReturnToSurface();
+			ChangeState(Locomotion.WallRide);
+			if (jump)
+			{
+				RequestJump();
+			}
+			return;
+		}
+
+		_body.Throw();
+		_restOnLanding = true;
+		ChangeState(Locomotion.Airborne);
+		Thrown?.Invoke(_body.Velocity);
+	}
+
+	public override void _PhysicsProcess(double delta)
+	{
+		if (_body is null || _brain is null || _state is null)
+		{
+			return;
+		}
+
+		float dt = (float)delta;
+		if (_brain.ShouldSwitchMode(dt))
+		{
+			ToggleMode();
+		}
+		if (_brain.Step(_body, IsOnSurface, dt) is { } plan)
+		{
+			Jump(_body, plan);
+		}
+
+		// Waits (rather than skips) while resting or held, so a cast follows soon after it moves again.
+		_untilCast -= dt;
+		_sinceCast += dt;
+		if (_untilCast <= 0f && Locomotion != Locomotion.Dragged && !_brain.IsResting)
+		{
+			_untilCast = RequireTuning().SkillInterval;
+			_sinceCast = 0f;
+			SkillCast?.Invoke(Mode);
+		}
+
+		if (_state.Step(_body, dt) is { } next)
+		{
+			ChangeState(next);
+			if (next == Locomotion.Landing)
+			{
+				_brain.NotifyLanded();
+				if (_restOnLanding)
+				{
+					_restOnLanding = false;
+					_brain.BeginRest(_body);
+				}
+				if (_log)
+				{
+					GD.Print($"[land] surface={_body.Surface.Id} normal={_body.Normal} at={_body.Position} impact={_body.LastImpactSpeed:F0}");
+				}
+				Landed?.Invoke(_body.LastImpactSpeed, _body.Normal);
+			}
+		}
+
+		_body.SquashStep(dt);
+		Snapshot = _body.ToSnapshot(Locomotion, Mode);
+		Ticked?.Invoke(Snapshot);
+	}
+
+	private bool IsOnSurface => Locomotion is Locomotion.WallRide or Locomotion.Landing;
+
+	private void Jump(PetBody body, JumpPlan plan)
+	{
+		Vector2 from = body.Normal;
+		if (_log)
+		{
+			GD.Print($"[jump] {(plan.Aimed ? $"hop d={plan.Distance:F0} rise={plan.Rise:F0}" : "plain")} from surface={body.Surface.Id} normal={from} at={body.Position}");
+		}
+		if (plan.Aimed)
+		{
+			body.JumpAcross(plan.Distance, plan.Rise);
+		}
+		else
+		{
+			body.Jump();
+		}
+		ChangeState(Locomotion.Airborne);
+		Jumped?.Invoke(from);
+
+		// Spraying mid-jump is the fun part: bring the next cast forward if the last one was a while ago.
+		MotionTuning t = RequireTuning();
+		if (_sinceCast >= t.JumpCastMinGap)
+		{
+			_untilCast = Mathf.Min(_untilCast, t.JumpCastDelay);
+		}
+	}
+
+	private void ChangeState(Locomotion next)
+	{
+		Locomotion = next;
+		_state = _states[next];
+		_state.Enter(_body!);
+	}
+}

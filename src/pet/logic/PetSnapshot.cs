@@ -1,0 +1,42 @@
+using Godot;
+
+namespace LucioO.Pet.Logic;
+
+public enum Locomotion
+{
+	WallRide,
+	Airborne,
+	Landing,
+	Dragged,
+}
+
+public enum PetMode
+{
+	Speed,
+	Heal,
+}
+
+/// <summary>
+/// Everything a view may know about the pet, produced once per physics tick. Views read this and
+/// never touch the logic, which is what lets art be swapped without changing motion code.
+/// </summary>
+/// <param name="Position">Body center, window-local pixels.</param>
+/// <param name="SurfaceNormal">The surface's "up" while on a surface; zero while airborne.</param>
+/// <param name="Rotation">Final body rotation (surface alignment + lean + air spin). 0 = upright on the floor.</param>
+/// <param name="Facing">+1 = moving toward the body's local +X (its right), -1 = toward local -X.</param>
+/// <param name="Lean">Lean toward the travel direction, already included in Rotation; for art that wants a lean pose.</param>
+/// <param name="Squash">0 = rest, &gt; 0 squashed along the body's up axis, &lt; 0 stretched.</param>
+/// <param name="SpeedRatio">0..1, current speed relative to the fastest cruise speed; drives effect intensity.</param>
+/// <param name="Resting">Sitting still after being put down.</param>
+public readonly record struct PetSnapshot(
+	Vector2 Position,
+	Vector2 Velocity,
+	Vector2 SurfaceNormal,
+	float Rotation,
+	int Facing,
+	float Lean,
+	float Squash,
+	Locomotion Locomotion,
+	PetMode Mode,
+	float SpeedRatio,
+	bool Resting);

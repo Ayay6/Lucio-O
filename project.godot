@@ -1,0 +1,39 @@
+; Engine configuration file.
+; Godot will rewrite this file when the project is opened in the editor.
+
+config_version=5
+
+[application]
+
+config/name="Lucio-O"
+config/description="Desktop pet: a wall-riding frog on skate shoes"
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+run/main_scene="res://src/app/Main.tscn"
+run/low_processor_mode=false
+run/max_fps=60
+
+[dotnet]
+
+project/assembly_name="LucioO"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=480
+window/size/borderless=true
+window/size/always_on_top=true
+window/size/transparent=true
+window/size/no_focus=true
+window/per_pixel_transparency/allowed=true
+window/subwindows/embed_subwindows=false
+window/energy_saving/keep_screen_on=false
+
+[physics]
+
+common/physics_ticks_per_second=120
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+viewport/transparent_background=true

@@ -1,0 +1,417 @@
+using System;
+using Godot;
+using LucioO.Core;
+using LucioO.Pet.Logic;
+
+namespace LucioO.Pet.View.Frog;
+
+/// <summary>
+/// Default art drawn with primitives: a little frog (wide head with bulging eyes, round body, thin
+/// limbs) on white skate shoes, holding a speaker whose horn points the way it travels.
+/// It is animated procedurally from the snapshot: alternating skate pushes with a body bob, a swinging
+/// free arm, blinking, a pose and face per motion state, and a raise-and-shout when the skill fires.
+/// The mode color shows only on the speaker and as a glow under the skates.
+/// All proportions are multiples of the body radius, with the feet at local (0, R) so squash
+/// pivots on the ground. The frog travels toward local +X; Facing flips it.
+/// </summary>
+public partial class FrogView : PetView
+{
+	[ExportGroup("Colors")]
+	[Export] public Color SkinColor { get; set; } = new(0.55f, 0.79f, 0.42f);
+	[Export] public Color SkinShadeColor { get; set; } = new(0.43f, 0.66f, 0.34f);
+	[Export] public Color SkinLightColor { get; set; } = new(0.72f, 0.89f, 0.58f);
+	[Export] public Color OutlineColor { get; set; } = new(0.22f, 0.36f, 0.2f);
+	[Export] public Color BellyColor { get; set; } = new(0.96f, 0.94f, 0.8f);
+	[Export] public Color CheekColor { get; set; } = new(1f, 0.7f, 0.56f);
+	/// <summary>Pale mint eyeball around the iris.</summary>
+	[Export] public Color EyeWhiteColor { get; set; } = new(0.86f, 0.96f, 0.92f);
+	/// <summary>Iris ring and upper iris; the lower half uses <see cref="IrisLightColor"/>. No pure black.</summary>
+	[Export] public Color IrisColor { get; set; } = new(0.2f, 0.33f, 0.6f);
+	[Export] public Color IrisLightColor { get; set; } = new(0.36f, 0.56f, 0.88f);
+	[Export] public Color EyeShineColor { get; set; } = Colors.White;
+	[Export] public Color MouthColor { get; set; } = new(0.55f, 0.22f, 0.26f);
+	[Export] public Color ShoeColor { get; set; } = new(0.97f, 0.97f, 0.98f);
+	[Export] public Color WheelColor { get; set; } = new(0.36f, 0.38f, 0.42f);
+	/// <summary>The speaker's casing: dark so the mode color on it stands apart from the green skin.</summary>
+	[Export] public Color SpeakerColor { get; set; } = new(0.24f, 0.26f, 0.3f);
+	/// <summary>Mode color for the speaker and the skate glow.</summary>
+	[Export] public Color SpeedAccent { get; set; } = new(0.3f, 0.95f, 0.45f);
+	[Export] public Color HealAccent { get; set; } = new(1f, 0.82f, 0.2f);
+
+	[ExportGroup("Animation")]
+	/// <summary>How much a squash widens the body (volume roughly preserved).</summary>
+	[Export] public float SquashWidening { get; set; } = 0.5f;
+	/// <summary>Distance covered per skate push, in body radii.</summary>
+	[Export] public float StrideLength { get; set; } = 1.6f;
+	/// <summary>Seconds between blinks (min, max).</summary>
+	[Export] public Vector2 BlinkInterval { get; set; } = new(1.8f, 4.5f);
+	[Export] public float BlinkDuration { get; set; } = 0.13f;
+	/// <summary>How long the raise-and-shout pose lasts after a skill cast (s).</summary>
+	[Export] public float CastPoseDuration { get; set; } = 0.55f;
+	/// <summary>Breaths per second while resting.</summary>
+	[Export] public float BreathRate { get; set; } = 1.2f;
+	/// <summary>Leg swing per unit of hand speed while held (rad per px/s), and its spring.</summary>
+	[Export] public float DanglePerSpeed { get; set; } = 0.0012f;
+	[Export] public float DangleStiffness { get; set; } = 70f;
+	[Export] public float DangleDamping { get; set; } = 5f;
+	/// <summary>In the air the speaker tips down-forward by a random angle in this range (rad), so waves spray downward.</summary>
+	[Export] public Vector2 AirAimRange { get; set; } = new(0.35f, 1.2f);
+	[Export] public float AimRate { get; set; } = 10f;
+
+	[ExportGroup("Skate glow")]
+	/// <summary>Length of the glow streak behind the skates at full speed, in body radii.</summary>
+	[Export] public float GlowTrailLength { get; set; } = 1.4f;
+	/// <summary>Glow strength when slow or in the air; full speed on a wall reaches 1.</summary>
+	[Export] public float GlowIdleStrength { get; set; } = 0.35f;
+	[Export] public float GlowAlpha { get; set; } = 0.16f;
+
+	private const int EllipseSegments = 28;
+	private const float Outline = 0.05f;
+	// Reused for every polygon: Godot copies the points on draw, so nothing is allocated per frame.
+	private readonly Vector2[] _ellipse = new Vector2[EllipseSegments];
+	private readonly Vector2[] _horn = new Vector2[4];
+	private readonly Random _random = new();
+
+	private PetSnapshot _snap;
+	private Color _accent;
+	private float _time;
+	private float _stridePhase;
+	private float _blinkIn = 2f;
+	private float _blinkLeft;
+	private float _castLeft;
+	/// <summary>Pendulum swing of the dangling legs while held (rad).</summary>
+	private float _dangle;
+	private float _dangleVelocity;
+	private Vector2 _muzzleLocal;
+	private float _muzzleAngle;
+	private float _aim;
+	private float _aimTarget;
+	private bool _wasAirborne;
+
+	protected override Vector2 MuzzleLocal => _muzzleLocal;
+	protected override float MuzzleAngleLocal => _muzzleAngle;
+
+	public override void _Ready()
+	{
+		// See FxLayer: keeps the translucent skate glow bright on the transparent window.
+		Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
+	}
+
+	protected override void OnSkillCast(PetMode mode) => _castLeft = CastPoseDuration;
+
+	protected override void Render(in PetSnapshot snapshot, float rotation)
+	{
+		float dt = (float)GetProcessDeltaTime();
+		float r = BodyRadius;
+		_snap = snapshot;
+		_time += dt;
+		Rotation = rotation;
+		_accent = snapshot.Mode == PetMode.Speed ? SpeedAccent : HealAccent;
+
+		if (IsSkating && r > 0f)
+		{
+			_stridePhase += snapshot.Velocity.Length() * dt / (StrideLength * r) * Mathf.Pi;
+		}
+
+		_blinkLeft -= dt;
+		_blinkIn -= dt;
+		if (_blinkIn <= 0f)
+		{
+			_blinkLeft = BlinkDuration;
+			_blinkIn = BlinkInterval.X + (float)_random.NextDouble() * (BlinkInterval.Y - BlinkInterval.X);
+		}
+		_castLeft -= dt;
+
+		// Legs swing like a pendulum against the hand's motion while held, and settle otherwise.
+		float dangleTarget = snapshot.Locomotion == Locomotion.Dragged
+			? Mathf.Clamp(-snapshot.Velocity.X * DanglePerSpeed * snapshot.Facing, -0.7f, 0.7f)
+			: 0f;
+		Smoothing.SpringStep(ref _dangle, ref _dangleVelocity, dangleTarget, DangleStiffness, DangleDamping, dt);
+
+		// Each jump picks a new downward aim for the speaker; on a surface it points along the travel direction.
+		bool airborne = snapshot.Locomotion == Locomotion.Airborne;
+		if (airborne && !_wasAirborne)
+		{
+			_aimTarget = AirAimRange.X + (float)_random.NextDouble() * (AirAimRange.Y - AirAimRange.X);
+		}
+		else if (!airborne)
+		{
+			_aimTarget = 0f;
+		}
+		_wasAirborne = airborne;
+		_aim = Smoothing.ExpDecay(_aim, _aimTarget, AimRate, dt);
+
+		QueueRedraw();
+	}
+
+	private bool IsSkating => _snap.Locomotion == Locomotion.WallRide && !_snap.Resting;
+	private bool IsResting => _snap.Resting && _snap.Locomotion is Locomotion.WallRide or Locomotion.Landing;
+
+	public override void _Draw()
+	{
+		float r = BodyRadius;
+		if (r <= 0f)
+		{
+			return;
+		}
+
+		Locomotion loco = _snap.Locomotion;
+		bool air = loco == Locomotion.Airborne;
+		bool held = loco == Locomotion.Dragged;
+		bool resting = IsResting;
+		float push = IsSkating ? _snap.SpeedRatio : 0f;
+		float stride = Mathf.Sin(_stridePhase);
+		float cast = Mathf.Clamp(_castLeft / CastPoseDuration, 0f, 1f);
+
+		// Whole figure: squash about the feet (plus breathing while resting), flipped to face travel.
+		float breath = resting ? 0.025f * Mathf.Sin(_time * Mathf.Tau * BreathRate) : 0f;
+		float scaleY = 1f - _snap.Squash + breath;
+		float scaleX = (1f + _snap.Squash * SquashWidening) * _snap.Facing;
+		var figure = new Transform2D(0f, new Vector2(scaleX, scaleY), 0f, new Vector2(0f, r * (1f - scaleY)));
+
+		// Upper body (head, torso, arms): bobs down on each push, leans into speed, tilts while held.
+		var hip = new Vector2(0f, 0.58f * r);
+		float bob = (0.05f * Mathf.Abs(stride) * push + (resting ? 0.05f : 0f) + 0.04f * cast) * r;
+		float tilt = 0.1f * push + 0.04f * stride * push - 0.12f * cast + (held ? 0.35f * _dangle : 0f) + (air ? -0.06f : 0f);
+		Transform2D upper = new Transform2D(0f, hip) * Transform2D.Identity.Rotated(tilt) * new Transform2D(0f, new Vector2(0f, bob) - hip);
+
+		DrawSetTransformMatrix(figure);
+		DrawSkateGlow(r, resting ? 0f : Mathf.Lerp(GlowIdleStrength, 1f, push), push);
+
+		// Back arm sits behind everything else on the upper body.
+		DrawSetTransformMatrix(figure * upper);
+		float backArmAngle = air ? -2.2f
+			: held ? -1.9f + 0.5f * Mathf.Sin(_time * 11f)
+			: resting ? 1.9f
+			: 1.95f - 0.6f * stride * push;
+		DrawArm(new Vector2(-0.28f * r, 0.2f * r), backArmAngle, 0.26f * r, r);
+
+		// Legs and skates. Hips ride with the upper body; feet stay on the ground (or tuck/dangle).
+		DrawSetTransformMatrix(figure);
+		for (int side = -1; side <= 1; side += 2)
+		{
+			Vector2 hipPoint = upper * new Vector2(0.17f * r * side, 0.52f * r);
+			// Alternate legs: one pushes back and lifts while the other plants.
+			float phase = stride * side;
+			var foot = new Vector2(
+				(0.22f * side + 0.03f) * r + 0.16f * r * phase * push,
+				0.74f * r - 0.08f * r * Mathf.Max(0f, -phase) * push);
+			float footAngle = 0f;
+			if (air)
+			{
+				foot = new Vector2(0.18f * r * side, 0.6f * r);
+				footAngle = -0.25f * side;
+			}
+			else if (held)
+			{
+				foot = hipPoint + new Vector2(0f, 0.32f * r).Rotated(_dangle + 0.15f * side);
+				footAngle = _dangle;
+			}
+			else if (resting)
+			{
+				foot = new Vector2(0.28f * r * side + 0.04f * r, 0.74f * r);
+			}
+			DrawLeg(hipPoint, foot, r);
+			DrawSkate(figure, foot, footAngle, r);
+		}
+
+		DrawSetTransformMatrix(figure * upper);
+		DrawBody(r);
+		DrawFace(r, air, held, resting, cast);
+		DrawSpeakerArm(r, cast, held, figure, upper, tilt);
+
+		DrawSetTransformMatrix(Transform2D.Identity);
+	}
+
+	private void DrawBody(float r)
+	{
+		float o = Outline * r;
+		var head = new Vector2(0f, -0.3f * r);
+		var headRadii = new Vector2(0.6f, 0.4f) * r;
+		var body = new Vector2(0f, 0.3f * r);
+		var bodyRadii = new Vector2(0.4f, 0.34f) * r;
+		var leftBump = new Vector2(-0.32f * r, -0.6f * r);
+		var rightBump = new Vector2(0.36f * r, -0.6f * r);
+		float bumpRadius = 0.2f * r;
+
+		// Outline pass, then fills, so overlapping shapes read as one character.
+		Ellipse(body, bodyRadii + new Vector2(o, o), OutlineColor);
+		Ellipse(head, headRadii + new Vector2(o, o), OutlineColor);
+		DrawCircle(leftBump, bumpRadius + o, OutlineColor, true, -1f, true);
+		DrawCircle(rightBump, bumpRadius + o, OutlineColor, true, -1f, true);
+
+		Ellipse(body, bodyRadii, SkinColor);
+		Ellipse(body + new Vector2(0f, 0.12f * r), new Vector2(0.36f, 0.2f) * r, SkinShadeColor);
+		Ellipse(body + new Vector2(0.04f * r, 0.04f * r), new Vector2(0.26f, 0.24f) * r, BellyColor);
+
+		Ellipse(head, headRadii, SkinColor);
+		DrawCircle(leftBump, bumpRadius, SkinColor, true, -1f, true);
+		DrawCircle(rightBump, bumpRadius, SkinColor, true, -1f, true);
+		// Soft shading under the jaw and a highlight on the crown give the head some volume.
+		Ellipse(head + new Vector2(0f, 0.25f * r), new Vector2(0.5f, 0.12f) * r, SkinShadeColor);
+		Ellipse(head + new Vector2(0f, 0.18f * r), new Vector2(0.54f, 0.13f) * r, SkinColor);
+		Ellipse(head + new Vector2(-0.12f * r, -0.2f * r), new Vector2(0.2f, 0.07f) * r, SkinLightColor);
+	}
+
+	private void DrawFace(float r, bool air, bool held, bool resting, float cast)
+	{
+		var leftEye = new Vector2(-0.32f * r, -0.6f * r);
+		var rightEye = new Vector2(0.36f * r, -0.6f * r);
+		bool squint = _snap.Locomotion == Locomotion.Landing && _snap.Squash > 0.12f;
+		// Resting: catching its breath with eyes closed, opening between breaths.
+		bool closed = _blinkLeft > 0f || (resting && Mathf.Sin(_time * Mathf.Tau * BreathRate) > -0.3f);
+		bool wide = air || held || cast > 0f;
+
+		DrawEye(leftEye, r, -1, squint, closed, wide);
+		DrawEye(rightEye, r, 1, squint, closed, wide);
+
+		DrawCircle(new Vector2(-0.4f * r, -0.28f * r), 0.075f * r, CheekColor with { A = 0.7f }, true, -1f, true);
+		DrawCircle(new Vector2(0.46f * r, -0.28f * r), 0.075f * r, CheekColor with { A = 0.7f }, true, -1f, true);
+
+		var mouth = new Vector2(0.04f * r, -0.21f * r);
+		if (cast > 0f || held || air || resting)
+		{
+			// Open mouth: a shout when casting, a surprised "o" when flying or picked up, panting when resting.
+			Vector2 radii = cast > 0f ? new Vector2(0.11f, 0.08f + 0.04f * cast) * r
+				: resting ? new Vector2(0.05f, 0.035f + 0.015f * Mathf.Sin(_time * Mathf.Tau * BreathRate)) * r
+				: new Vector2(0.06f, 0.07f) * r;
+			Ellipse(mouth, radii + new Vector2(0.03f, 0.03f) * r, OutlineColor);
+			Ellipse(mouth, radii, MouthColor);
+		}
+		else
+		{
+			DrawArc(mouth + new Vector2(0f, -0.08f * r), 0.1f * r, 0.5f, Mathf.Pi - 0.5f, 10, OutlineColor, 0.04f * r, true);
+		}
+	}
+
+	private void DrawEye(Vector2 center, float r, int side, bool squint, bool closed, bool wide)
+	{
+		float w = 0.04f * r;
+		if (squint)
+		{
+			// > <  squeezed shut on a hard landing
+			float s = 0.08f * r;
+			Vector2 tip = center + new Vector2(-0.05f * r * side, 0f);
+			DrawLine(tip, center + new Vector2(s * side, -s), OutlineColor, w, true);
+			DrawLine(tip, center + new Vector2(s * side, s), OutlineColor, w, true);
+			return;
+		}
+		if (closed)
+		{
+			DrawArc(center + new Vector2(0f, -0.05f * r), 0.11f * r, 0.6f, Mathf.Pi - 0.6f, 10, OutlineColor, w, true);
+			return;
+		}
+		float grow = wide ? 1.12f : 1f;
+		DrawCircle(center, 0.165f * r * grow, EyeWhiteColor, true, -1f, true);
+		// The iris looks the way it is going: blue, lighter toward the bottom, with a big soft shine.
+		Vector2 iris = center + new Vector2(0.025f * r, 0.005f * r);
+		float radius = 0.12f * r * grow;
+		DrawCircle(iris, radius, IrisColor, true, -1f, true);
+		Ellipse(iris + new Vector2(0f, 0.04f * r * grow), new Vector2(0.09f, 0.065f) * r * grow, IrisLightColor);
+		Ellipse(iris + new Vector2(-0.01f * r, -0.025f * r) * grow, new Vector2(0.065f, 0.055f) * r * grow, EyeShineColor);
+		DrawCircle(iris + new Vector2(0.06f, 0.06f) * r * grow, 0.02f * r * grow, EyeShineColor with { A = 0.85f }, true, -1f, true);
+	}
+
+	private void DrawArm(Vector2 shoulder, float angle, float length, float r)
+	{
+		Vector2 hand = shoulder + Vector2.FromAngle(angle) * length;
+		DrawLine(shoulder, hand, OutlineColor, 0.13f * r, true);
+		DrawLine(shoulder, hand, SkinColor, 0.08f * r, true);
+		DrawCircle(hand, 0.07f * r, OutlineColor, true, -1f, true);
+		DrawCircle(hand, 0.05f * r, SkinColor, true, -1f, true);
+	}
+
+	private void DrawLeg(Vector2 hip, Vector2 foot, float r)
+	{
+		DrawLine(hip, foot, OutlineColor, 0.15f * r, true);
+		DrawLine(hip, foot, SkinColor, 0.1f * r, true);
+	}
+
+	/// <summary>A white skate shoe at <paramref name="ankle"/>; its wheels touch y = R when the ankle is at 0.74 R.</summary>
+	private void DrawSkate(Transform2D figure, Vector2 ankle, float angle, float r)
+	{
+		DrawSetTransformMatrix(figure * new Transform2D(angle, ankle));
+		float o = Outline * r;
+		var shoe = new Vector2(0.05f * r, 0.03f * r);
+		Ellipse(shoe, new Vector2(0.17f * r + o, 0.09f * r + o), OutlineColor);
+		Ellipse(shoe, new Vector2(0.17f * r, 0.09f * r), ShoeColor);
+		DrawLine(new Vector2(-0.1f * r, 0.1f * r), new Vector2(0.21f * r, 0.1f * r), OutlineColor, 0.035f * r, true);
+		for (int i = 0; i < 2; i++)
+		{
+			var wheel = new Vector2((i == 0 ? -0.05f : 0.15f) * r, 0.19f * r);
+			DrawCircle(wheel, 0.065f * r + o * 0.5f, OutlineColor, true, -1f, true);
+			DrawCircle(wheel, 0.065f * r, WheelColor, true, -1f, true);
+		}
+		DrawSetTransformMatrix(figure);
+	}
+
+	/// <summary>The front arm holds the speaker out, raises it and kicks back on a cast.</summary>
+	private void DrawSpeakerArm(float r, float cast, bool lifted, Transform2D figure, Transform2D upper, float tilt)
+	{
+		var shoulder = new Vector2(0.3f * r, 0.18f * r);
+		// The whole arm and speaker swing about the shoulder to aim.
+		Transform2D aim = new Transform2D(0f, shoulder) * Transform2D.Identity.Rotated(_aim) * new Transform2D(0f, -shoulder);
+		DrawSetTransformMatrix(figure * upper * aim);
+		var hand = new Vector2(0.58f * r, 0.26f * r);
+		if (lifted)
+		{
+			hand += new Vector2(0.02f * r, -0.1f * r);
+		}
+		// Raise, then a short recoil toward the body as it fires.
+		float recoil = Mathf.Sin(Mathf.Pi * cast) * cast;
+		hand += new Vector2(-0.06f * r * recoil, -0.16f * r * cast);
+
+		DrawLine(shoulder, hand, OutlineColor, 0.13f * r, true);
+		DrawLine(shoulder, hand, SkinColor, 0.08f * r, true);
+
+		var box = new Rect2(hand + new Vector2(0f, -0.17f * r), new Vector2(0.27f * r, 0.34f * r));
+		DrawRect(box.Grow(Outline * r), OutlineColor);
+		DrawRect(box, SpeakerColor);
+		float x0 = box.End.X;
+		float cy = box.GetCenter().Y;
+		_horn[0] = new Vector2(x0, cy - 0.09f * r);
+		_horn[1] = new Vector2(x0 + 0.15f * r, cy - 0.19f * r);
+		_horn[2] = new Vector2(x0 + 0.15f * r, cy + 0.19f * r);
+		_horn[3] = new Vector2(x0, cy + 0.09f * r);
+		DrawColoredPolygon(_horn, SpeakerColor);
+		DrawLine(_horn[1], _horn[2], _accent, 0.06f * r, true);
+		var cone = new Vector2(box.GetCenter().X, cy + 0.05f * r);
+		DrawCircle(cone, 0.085f * r, _accent, true, -1f, true);
+		DrawCircle(cone, 0.045f * r, SpeakerColor, true, -1f, true);
+		DrawCircle(new Vector2(cone.X, box.Position.Y + 0.06f * r), 0.03f * r, _accent, true, -1f, true);
+		// Fingers over the handle
+		DrawCircle(hand, 0.07f * r, OutlineColor, true, -1f, true);
+		DrawCircle(hand, 0.05f * r, SkinColor, true, -1f, true);
+
+		// Effects spray from the horn's mouth (pet frame before the facing flip; squash ignored).
+		_muzzleLocal = upper * aim * new Vector2(x0 + 0.15f * r, cy);
+		_muzzleAngle = tilt + _aim;
+	}
+
+	/// <summary>Mode-colored light under the wheels that streaks backward with speed.</summary>
+	private void DrawSkateGlow(float r, float strength, float push)
+	{
+		if (strength <= 0f)
+		{
+			return;
+		}
+		float trail = GlowTrailLength * push * r;
+		var center = new Vector2(0.04f * r - trail * 0.5f, 0.96f * r);
+		var radii = new Vector2(0.45f * r + trail * 0.5f, 0.05f * r);
+		// Three soft layers stand in for a blur.
+		for (int i = 0; i < 3; i++)
+		{
+			Ellipse(center, new Vector2(radii.X * (1f + 0.15f * i), radii.Y * (1f + 0.5f * i)), _accent with { A = GlowAlpha * strength / (i + 1.5f) });
+		}
+	}
+
+	private void Ellipse(Vector2 center, Vector2 radii, Color color)
+	{
+		for (int i = 0; i < EllipseSegments; i++)
+		{
+			float angle = Mathf.Tau * i / EllipseSegments;
+			_ellipse[i] = center + new Vector2(Mathf.Cos(angle) * radii.X, Mathf.Sin(angle) * radii.Y);
+		}
+		DrawColoredPolygon(_ellipse, color);
+	}
+}

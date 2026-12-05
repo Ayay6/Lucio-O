@@ -1,0 +1,36 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export_presets.cfg
+/build/
+*.tmp
+
+# Raw recordings / large media — keep locally, never commit (GitHub limit 100 MB)
+*.mp4
+*.mov
+*.mkv
+*.avi
+
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.claude/settings.local.json
+
+# .NET build output
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Character packs are user content; tool virtualenv
+packs/
+tools/.venv/
+
+# Game screenshots used only as local reference: never commit game art (CLAUDE.md rule 1)
+docs/正面.png
+docs/背面.png
