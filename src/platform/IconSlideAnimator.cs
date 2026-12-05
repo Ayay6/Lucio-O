@@ -40,6 +40,7 @@ public sealed class IconSlideAnimator : IDisposable
 		_thread.Start();
 	}
 
+	/// <summary>Starts a slide; one already running for the same icon is replaced (and never reported finished).</summary>
 	public void Start(IntPtr listView, int index, Vector2 fromClient, Vector2 toClient, float seconds)
 	{
 		_incoming.Enqueue(new Slide(listView, index, fromClient, toClient, Stopwatch.GetTimestamp(), (long)(seconds * Stopwatch.Frequency)));
@@ -63,6 +64,8 @@ public sealed class IconSlideAnimator : IDisposable
 		{
 			while (_incoming.TryDequeue(out Slide slide))
 			{
+				// A new slide for an icon already sliding takes over from where that one is.
+				_active.RemoveAll(active => active.Index == slide.Index);
 				_active.Add(slide);
 			}
 			if (_active.Count == 0)
