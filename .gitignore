@@ -31,6 +31,7 @@ TestResults/
 packs/
 tools/.venv/
 
-# Game screenshots used only as local reference: never commit game art (CLAUDE.md rule 1)
+# Local reference images only: never commit art we do not own (CLAUDE.md rule 1)
 docs/正面.png
 docs/背面.png
+docs/image.png
