@@ -85,6 +85,7 @@ src/core/       pure math: perimeter parameterization, corners, ballistics, Smoo
 src/pet/logic/  PetBody (motion) + motion state machine + mode + PetSnapshot/PetEvents + SurfaceWorld
 src/pet/input/  mouse: click/double-click/drag/throw/approach → intents; never changes motion directly
 src/pet/view/   PetView base class + frog/ procedurally drawn frog (default character) + sprites/ character packs (CharacterPack, SpriteFramesView)
+src/ui/         PetMenu: tray icon (StatusIndicator, procedurally drawn FrogIcon) + the menu shared with right-click on the pet
 src/pet/fx/     sound / heal waves sprayed from the speaker; IconPusher pushes desktop icons (events only; FrogView draws the shoe glow itself)
 src/config/     MotionTuning.tres and other tunable resources
 assets/art/     future sprite-frame / Spine exports (original or licensed)
