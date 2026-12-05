@@ -28,6 +28,8 @@ public enum PetMode
 /// <param name="Squash">0 = rest, &gt; 0 squashed along the body's up axis, &lt; 0 stretched.</param>
 /// <param name="SpeedRatio">0..1, current speed relative to the fastest cruise speed; drives effect intensity.</param>
 /// <param name="Resting">Sitting still after being put down.</param>
+/// <param name="UltCharge">0..1, the ultimate's charge.</param>
+/// <param name="UltWindUp">0 normally; rises 0..1 during the short warning before the ultimate fires.</param>
 public readonly record struct PetSnapshot(
 	Vector2 Position,
 	Vector2 Velocity,
@@ -39,4 +41,6 @@ public readonly record struct PetSnapshot(
 	Locomotion Locomotion,
 	PetMode Mode,
 	float SpeedRatio,
-	bool Resting);
+	bool Resting,
+	float UltCharge = 0f,
+	float UltWindUp = 0f);

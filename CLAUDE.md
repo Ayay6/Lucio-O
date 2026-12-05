@@ -47,6 +47,9 @@ Read both before implementing a step; when the architecture changes, update them
 - No afterimages or speed lines (the user finds them dizzying).
 - Each spray pushes the visible desktop icons inside the fan away, and they stay in their new
   position (user request: no snapping back).
+- Before the first push of a run, the whole desktop layout is saved as a snapshot; no snapshot, no
+  pushing for that run (see architecture 5c). The tray / right-click menu restores any day's first
+  snapshot (after a confirm dialog).
 - The character should feel alive: FrogView uses procedural animation (alternating push-offs, bobbing,
   arm swing, blinking, one expression/pose per motion state, raising the speaker and shouting when
   spraying).
@@ -83,6 +86,7 @@ src/core/       pure math: perimeter parameterization, corners, ballistics, Smoo
 src/pet/logic/  PetBody (motion) + motion state machine + mode + PetSnapshot/PetEvents + SurfaceWorld
 src/pet/input/  mouse: click/double-click/drag/throw/approach → intents; never changes motion directly
 src/pet/view/   PetView base class + frog/ procedurally drawn frog (default character) + sprites/ character packs (CharacterPack, SpriteFramesView)
+src/ui/         PetMenu: tray icon (StatusIndicator, procedurally drawn FrogIcon) + the menu shared with right-click on the pet
 src/pet/fx/     sound / heal waves sprayed from the speaker; IconPusher pushes desktop icons (events only; FrogView draws the shoe glow itself)
 src/config/     MotionTuning.tres and other tunable resources
 assets/art/     future sprite-frame / Spine exports (original or licensed)
@@ -104,6 +108,7 @@ dotnet test tests/LucioO.Tests                   # unit tests (core)
 "$GODOT" --path . -- --debug-motion --debug-windows   # print every jump/landing and the detected windows
 "$GODOT" --path . -- --start-heal                     # start in heal mode (to check the yellow effects)
 "$GODOT" --path . -- --debug-icons                    # print the desktop icons read and every push
+"$GODOT" --path . -- --ult-seconds 20 --debug-motion  # fill the ultimate in 20 s instead of 120-180 and print [ult] lines
 "$GODOT" --path . -- --pack packs/sample              # use a character pack instead of the default frog (or run.cmd --pack ...)
 
 # Character pack tools (Python venv in tools/.venv; the rembg model, about 1 GB, is cached in ~/.rembg)

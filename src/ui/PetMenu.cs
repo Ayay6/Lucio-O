@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using LucioO.Core;
+
+namespace LucioO.Ui;
+
+/// <summary>
+/// The tray icon and the one menu it shares with a right-click on the pet. It only reports what the
+/// user picked; Main decides what that does. The menu prefers the native Windows popup menu: the pet
+/// window never takes focus (window/size/no_focus), and a native menu tracks the mouse and closes on
+/// an outside click on its own, without needing that focus.
+/// </summary>
+public partial class PetMenu : Node
+{
+	private const int PauseId = 1;
+	private const int HideId = 2;
+	private const int QuitId = 3;
+	private const int AutoUltId = 4;
+	/// <summary>Restore entries use ids from here up, one per offered snapshot.</summary>
+	private const int RestoreBaseId = 100;
+
+	/// <summary>Tray icon edge length in pixels; Windows scales it down for the tray.</summary>
+	[Export] public int IconSize { get; set; } = 64;
+	/// <summary>At most this many snapshots are offered under "Restore desktop icons".</summary>
+	[Export] public int MaxRestoreChoices { get; set; } = 10;
+
+	/// <summary>Argument: true when icon pushing should stop.</summary>
+	public event Action<bool>? PushingPausedChanged;
+	/// <summary>Argument: true when the frog should be hidden.</summary>
+	public event Action<bool>? HiddenChanged;
+	/// <summary>Argument: true when the ultimate should fire on its own once charged.</summary>
+	public event Action<bool>? AutoUltChanged;
+	public event Action? QuitRequested;
+	/// <summary>The menu is about to open; refresh anything it shows (e.g. <see cref="SetSnapshots"/>).</summary>
+	public event Action? Opening;
+	/// <summary>The user picked a snapshot and confirmed. Argument: its file name.</summary>
+	public event Action<string>? RestoreRequested;
+
+	private PopupMenu _menu = null!;
+	private StatusIndicator _tray = null!;
+	private PopupMenu _restoreMenu = null!;
+	private readonly List<string> _snapshots = new();
+
+	public bool PushingPaused => _menu.IsItemChecked(_menu.GetItemIndex(PauseId));
+	public bool Hidden => _menu.IsItemChecked(_menu.GetItemIndex(HideId));
+
+	public override void _Ready()
+	{
+		_menu = new PopupMenu { Name = "Menu", PreferNativeMenu = true };
+		_restoreMenu = new PopupMenu { Name = "Restore", PreferNativeMenu = true };
+		_restoreMenu.IdPressed += OnRestorePressed;
+		_menu.AddChild(_restoreMenu);
+		_menu.AddSubmenuNodeItem("Restore desktop icons", _restoreMenu);
+		_menu.AddSeparator();
+		_menu.AddCheckItem("Pause icon pushing", PauseId);
+		_menu.AddCheckItem("Hide frog", HideId);
+		_menu.AddCheckItem("Auto ultimate", AutoUltId);
+		_menu.SetItemChecked(_menu.GetItemIndex(AutoUltId), true);
+		_menu.AddSeparator();
+		_menu.AddItem("Quit", QuitId);
+		_menu.IdPressed += OnIdPressed;
+		AddChild(_menu);
+
+		_tray = new StatusIndicator
+		{
+			Name = "Tray",
+			Icon = FrogIcon.Create(IconSize),
+			Tooltip = "Lucio-O",
+		};
+		_tray.Pressed += OnTrayPressed;
+		AddChild(_tray);
+	}
+
+	public override void _ExitTree()
+	{
+		_menu.IdPressed -= OnIdPressed;
+		_tray.Pressed -= OnTrayPressed;
+		_restoreMenu.IdPressed -= OnRestorePressed;
+	}
+
+	/// <summary>
+	/// The snapshots offered under "Restore desktop icons", newest first, as file names. Each shows as its
+	/// date and time; an empty list shows one disabled "No snapshots yet" entry.
+	/// </summary>
+	public void SetSnapshots(IReadOnlyList<string> fileNames)
+	{
+		_snapshots.Clear();
+		_restoreMenu.Clear();
+		foreach (string name in fileNames)
+		{
+			string? label = IconSnapshot.Label(name);
+			if (label is null)
+			{
+				continue;
+			}
+			_restoreMenu.AddItem(label, RestoreBaseId + _snapshots.Count);
+			_snapshots.Add(name);
+			if (_snapshots.Count >= MaxRestoreChoices)
+			{
+				break;
+			}
+		}
+		if (_snapshots.Count == 0)
+		{
+			_restoreMenu.AddItem("No snapshots yet", RestoreBaseId - 1);
+			_restoreMenu.SetItemDisabled(0, true);
+		}
+	}
+
+	/// <summary>Opens the menu with its corner at a screen position (e.g. the cursor).</summary>
+	public void PopupAt(Vector2I screenPosition)
+	{
+		Opening?.Invoke();
+		if (NativeMenu.HasFeature(NativeMenu.Feature.PopupMenu))
+		{
+			// Godot's screen coordinates start at the top-left of all monitors together, but the native
+			// Windows menu is placed in Windows' own coordinates, which start at the primary monitor.
+			// Without this, on a setup with monitors left of or above the primary one the menu opens on
+			// another monitor, or off screen (seen with Godot 4.7.2).
+			screenPosition -= DisplayServer.ScreenGetPosition(DisplayServer.GetPrimaryScreen());
+		}
+		_menu.Popup(new Rect2I(screenPosition, Vector2I.Zero));
+	}
+
+	private void OnTrayPressed(long mouseButton, Vector2I mousePosition) => PopupAt(mousePosition);
+
+	private void OnIdPressed(long id)
+	{
+		switch (id)
+		{
+			case PauseId:
+				PushingPausedChanged?.Invoke(Toggle(PauseId));
+				break;
+			case HideId:
+				HiddenChanged?.Invoke(Toggle(HideId));
+				break;
+			case AutoUltId:
+				AutoUltChanged?.Invoke(Toggle(AutoUltId));
+				break;
+			case QuitId:
+				QuitRequested?.Invoke();
+				break;
+		}
+	}
+
+	private void OnRestorePressed(long id)
+	{
+		int index = (int)id - RestoreBaseId;
+		if (index < 0 || index >= _snapshots.Count)
+		{
+			return;
+		}
+		string file = _snapshots[index];
+		// Moving every icon is a big change, so it is confirmed first. The native dialog needs no focus.
+		DisplayServer.DialogShow(
+			"Lucio-O",
+			$"Put the desktop icons back where they were on {IconSnapshot.Label(file)}?\n\nIcons added since then stay where they are.",
+			new[] { "Restore", "Cancel" },
+			Callable.From<int>(button =>
+			{
+				if (button == 0)
+				{
+					RestoreRequested?.Invoke(file);
+				}
+			}));
+	}
+
+	/// <summary>Shows a short native message box, e.g. the result of a restore.</summary>
+	public static void ShowMessage(string text) =>
+		DisplayServer.DialogShow("Lucio-O", text, new[] { "OK" }, Callable.From<int>(_ => { }));
+
+	private bool Toggle(int id)
+	{
+		int index = _menu.GetItemIndex(id);
+		bool on = !_menu.IsItemChecked(index);
+		_menu.SetItemChecked(index, on);
+		return on;
+	}
+}

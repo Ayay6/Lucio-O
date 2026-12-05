@@ -2,11 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Godot;
+using LucioO.Core;
 using LucioO.Platform.Win32;
 
 namespace LucioO.Platform;
 
-/// <summary>A desktop icon: its list index, its bounds and its anchor position, both in screen pixels.</summary>
+/// <summary>A desktop icon: its list index, its bounds and its anchor position, both in Godot screen pixels.</summary>
 public readonly record struct DesktopIcon(int Index, Rect2 Bounds, Vector2 Position);
 
 /// <summary>
@@ -25,13 +26,19 @@ public sealed class DesktopIcons
 	private readonly List<Rect2> _covering = new();
 	private IntPtr _listView;
 	private IntPtr _desktopRoot;
+	/// <summary>The list view's client origin in Windows screen coordinates, physical pixels (origin = primary monitor).</summary>
 	private Vector2 _clientOrigin;
+	/// <summary>Where the primary monitor's top-left is in Godot screen coordinates; see <see cref="ScreenSpace"/>.</summary>
+	private readonly Vector2I _nativeOffset;
 	private ShellInterop.IFolderView? _folderView;
 
+	/// <param name="ownWindow">The pet's window, which never counts as covering an icon.</param>
+	/// <param name="nativeOffset">Primary monitor's position in Godot screen coordinates (<see cref="DesktopWindow.NativeOffset"/>).</param>
 	/// <param name="slides">Plays <see cref="StartSlide"/>; without it this instance only reads and places.</param>
-	public DesktopIcons(IntPtr ownWindow, IconSlideAnimator? slides = null)
+	public DesktopIcons(IntPtr ownWindow, Vector2I nativeOffset, IconSlideAnimator? slides = null)
 	{
 		_ownWindow = ownWindow;
+		_nativeOffset = nativeOffset;
 		_slides = slides;
 		_coverCallback = CollectCovering;
 	}
@@ -84,10 +91,10 @@ public sealed class DesktopIcons
 				{
 					continue;
 				}
-				var bounds = new Rect2(rect.Left + _clientOrigin.X, rect.Top + _clientOrigin.Y, rect.Right - rect.Left, rect.Bottom - rect.Top);
-				if (!IsCovered(bounds.GetCenter()))
+				var bounds = new Rect2(rect.Left + ViewOrigin.X, rect.Top + ViewOrigin.Y, rect.Right - rect.Left, rect.Bottom - rect.Top);
+				if (!IsCovered(ScreenSpace.GodotToNative(bounds.GetCenter(), _nativeOffset)))
 				{
-					into.Add(new DesktopIcon(i, bounds, new Vector2(point.X, point.Y) + _clientOrigin));
+					into.Add(new DesktopIcon(i, bounds, new Vector2(point.X, point.Y) + ViewOrigin));
 				}
 			}
 			return true;
@@ -109,16 +116,16 @@ public sealed class DesktopIcons
 		{
 			return;
 		}
-		int x = Mathf.RoundToInt(screenPosition.X - _clientOrigin.X);
-		int y = Mathf.RoundToInt(screenPosition.Y - _clientOrigin.Y);
+		int x = Mathf.RoundToInt(screenPosition.X - ViewOrigin.X);
+		int y = Mathf.RoundToInt(screenPosition.Y - ViewOrigin.Y);
 		// MAKELPARAM: two signed 16-bit coordinates.
 		var lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
 		Send(NativeMethods.LvmSetItemPosition, (IntPtr)index, lParam, out _);
 	}
 
 	/// <summary>
-	/// Slides icon <paramref name="index"/> from <paramref name="from"/> to <paramref name="to"/> (screen pixels)
-	/// over <paramref name="seconds"/> without blocking the caller. When the slide's last step is sent the
+	/// Slides icon <paramref name="index"/> from <paramref name="from"/> to <paramref name="to"/> (Godot screen
+	/// pixels) over <paramref name="seconds"/> without blocking the caller. When the slide's last step is sent the
 	/// animator reports the index; finish it with <see cref="Place"/>. False if it could not start.
 	/// </summary>
 	public bool StartSlide(int index, Vector2 from, Vector2 to, float seconds)
@@ -127,7 +134,9 @@ public sealed class DesktopIcons
 		{
 			return false;
 		}
-		_slides.Start(_listView, index, from - _clientOrigin, to - _clientOrigin, seconds);
+		// Same conversion as Move: the animator works in the list view's client coordinates.
+		Vector2 origin = ViewOrigin;
+		_slides.Start(_listView, index, from - origin, to - origin, seconds);
 		return true;
 	}
 
@@ -153,8 +162,8 @@ public sealed class DesktopIcons
 			pidl = _folderView.Item(index);
 			var point = new NativeMethods.Point
 			{
-				X = Mathf.RoundToInt(screenPosition.X - _clientOrigin.X),
-				Y = Mathf.RoundToInt(screenPosition.Y - _clientOrigin.Y),
+				X = Mathf.RoundToInt(screenPosition.X - ViewOrigin.X),
+				Y = Mathf.RoundToInt(screenPosition.Y - ViewOrigin.Y),
 			};
 			_folderView.SelectAndPositionItems(1, new[] { pidl }, new[] { point }, ShellInterop.SvsiPositionItem);
 		}
@@ -176,6 +185,123 @@ public sealed class DesktopIcons
 		}
 	}
 
+	/// <summary>
+	/// Reads every desktop icon (covered or not) with its shell id, name and position in the desktop
+	/// view's coordinates, into <paramref name="into"/>. All or nothing: false, with <paramref name="into"/>
+	/// emptied, if any icon could not be read, since a partial snapshot could not put the desktop back.
+	/// </summary>
+	public bool TryReadLayout(List<IconPlacement> into)
+	{
+		into.Clear();
+		if (!OperatingSystem.IsWindows())
+		{
+			return false;
+		}
+		IntPtr strRet = Marshal.AllocHGlobal(ShellInterop.StrRetSize);
+		try
+		{
+			_folderView ??= ShellInterop.FindDesktopFolderView();
+			if (_folderView is null || _folderView.GetFolder(ShellInterop.IidShellFolder) is not ShellInterop.IShellFolder folder)
+			{
+				return false;
+			}
+			int count = _folderView.ItemCount(ShellInterop.SvgioAllView);
+			for (int i = 0; i < count; i++)
+			{
+				IntPtr pidl = _folderView.Item(i);
+				try
+				{
+					string id = DisplayName(folder, pidl, ShellInterop.ShgdnForParsing, strRet);
+					string name = DisplayName(folder, pidl, ShellInterop.ShgdnNormal, strRet);
+					NativeMethods.Point p = _folderView.GetItemPosition(pidl);
+					into.Add(new IconPlacement(id, name, p.X, p.Y));
+				}
+				finally
+				{
+					Marshal.FreeCoTaskMem(pidl);
+				}
+			}
+			return true;
+		}
+		catch (Exception e) when (e is COMException or InvalidCastException)
+		{
+			// Explorer restarted or the view went away mid-read: the next call looks it up again.
+			_folderView = null;
+			into.Clear();
+			return false;
+		}
+		finally
+		{
+			Marshal.FreeHGlobal(strRet);
+		}
+	}
+
+	/// <summary>
+	/// Puts every desktop icon the snapshot knows back where it was, in one call through explorer's own
+	/// view so the layout sticks after a refresh. Icons created since the snapshot stay where they are.
+	/// Returns how many icons were placed and how many saved ones are no longer on the desktop, or null
+	/// if the desktop could not be read.
+	/// </summary>
+	public (int Placed, int Missing)? Restore(IconSnapshot snapshot)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return null;
+		}
+		var ids = new List<string>();
+		var pidls = new List<IntPtr>();
+		IntPtr strRet = Marshal.AllocHGlobal(ShellInterop.StrRetSize);
+		try
+		{
+			_folderView ??= ShellInterop.FindDesktopFolderView();
+			if (_folderView is null || _folderView.GetFolder(ShellInterop.IidShellFolder) is not ShellInterop.IShellFolder folder)
+			{
+				return null;
+			}
+			int count = _folderView.ItemCount(ShellInterop.SvgioAllView);
+			for (int i = 0; i < count; i++)
+			{
+				IntPtr pidl = _folderView.Item(i);
+				pidls.Add(pidl);
+				ids.Add(DisplayName(folder, pidl, ShellInterop.ShgdnForParsing, strRet));
+			}
+
+			var plan = snapshot.PlanRestore(ids);
+			if (plan.Count > 0)
+			{
+				var moving = new IntPtr[plan.Count];
+				var points = new NativeMethods.Point[plan.Count];
+				for (int i = 0; i < plan.Count; i++)
+				{
+					moving[i] = pidls[plan[i].CurrentIndex];
+					points[i] = new NativeMethods.Point { X = plan[i].Target.X, Y = plan[i].Target.Y };
+				}
+				_folderView.SelectAndPositionItems((uint)plan.Count, moving, points, ShellInterop.SvsiPositionItem);
+			}
+			return (plan.Count, snapshot.Icons.Count - plan.Count);
+		}
+		catch (Exception e) when (e is COMException or InvalidCastException)
+		{
+			_folderView = null;
+			return null;
+		}
+		finally
+		{
+			foreach (IntPtr pidl in pidls)
+			{
+				Marshal.FreeCoTaskMem(pidl);
+			}
+			Marshal.FreeHGlobal(strRet);
+		}
+	}
+
+	private static string DisplayName(ShellInterop.IShellFolder folder, IntPtr pidl, uint flags, IntPtr strRet)
+	{
+		folder.GetDisplayNameOf(pidl, flags, strRet);
+		ShellInterop.StrRetToBSTR(strRet, pidl, out string name);
+		return name;
+	}
+
 	/// <summary>For checks: explorer's own idea of an icon's position (screen pixels), or null.</summary>
 	public Vector2? ShellPosition(int index)
 	{
@@ -192,7 +318,7 @@ public sealed class DesktopIcons
 			}
 			pidl = _folderView.Item(index);
 			NativeMethods.Point p = _folderView.GetItemPosition(pidl);
-			return new Vector2(p.X, p.Y) + _clientOrigin;
+			return new Vector2(p.X, p.Y) + ViewOrigin;
 		}
 		catch (COMException)
 		{
@@ -235,11 +361,28 @@ public sealed class DesktopIcons
 			return false;
 		}
 		_desktopRoot = NativeMethods.GetAncestor(defView, NativeMethods.GaRoot);
+		// Icon positions are physical pixels relative to the list view, so its origin has to be read in
+		// physical pixels too. Godot's process is only system-DPI aware, where ClientToScreen scales
+		// coordinates on monitors whose DPI differs from the primary one's.
 		var origin = new NativeMethods.Point();
-		NativeMethods.ClientToScreen(_listView, ref origin);
+		IntPtr previous = NativeMethods.SetThreadDpiAwarenessContext(NativeMethods.DpiAwarenessContextPerMonitorAwareV2);
+		try
+		{
+			NativeMethods.ClientToScreen(_listView, ref origin);
+		}
+		finally
+		{
+			if (previous != IntPtr.Zero)
+			{
+				NativeMethods.SetThreadDpiAwarenessContext(previous);
+			}
+		}
 		_clientOrigin = new Vector2(origin.X, origin.Y);
 		return true;
 	}
+
+	/// <summary>The list view's client origin in Godot screen coordinates: every position this class takes or returns is in those.</summary>
+	private Vector2 ViewOrigin => ScreenSpace.NativeToGodot(_clientOrigin, _nativeOffset);
 
 	private bool Send(uint message, IntPtr wParam, IntPtr lParam, out IntPtr result) =>
 		NativeMethods.SendMessageTimeout(_listView, message, wParam, lParam, NativeMethods.SmtoAbortIfHung, TimeoutMs, out result) != IntPtr.Zero;

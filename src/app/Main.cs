@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Godot;
+using LucioO.Core;
 using LucioO.Pet.Fx;
 using LucioO.Pet.Input;
 using LucioO.Pet.Logic;
 using LucioO.Pet.View;
 using LucioO.Pet.View.Sprites;
 using LucioO.Platform;
+using LucioO.Ui;
 
 namespace LucioO.App;
 
@@ -20,9 +23,31 @@ public partial class Main : Node2D
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
 	private IconPusher _iconPusher = null!;
+	private PetMenu _menu = null!;
+	/// <summary>Another pet is already running: this one does nothing and quits.</summary>
+	private bool _duplicate;
+
+	public override void _EnterTree()
+	{
+		// Runs before any child's _Ready, so a second pet never binds to the desktop or reads its icons.
+		if (SingleInstance.TryAcquire())
+		{
+			return;
+		}
+		_duplicate = true;
+		GD.Print("[app] another Lucio-O is already running; quitting");
+		// Children inherit this: nothing processes during the frame before the quit takes effect.
+		ProcessMode = ProcessModeEnum.Disabled;
+		Visible = false;
+		GetTree().Quit();
+	}
 
 	public override void _Ready()
 	{
+		if (_duplicate)
+		{
+			return;
+		}
 		_window = GetNode<DesktopWindow>("DesktopWindow");
 		_pet = GetNode<PetController>("Pet");
 		_view = GetNode<PetView>("PetView");
@@ -30,31 +55,50 @@ public partial class Main : Node2D
 		_windows = GetNode<WindowTracker>("WindowTracker");
 		_fx = GetNode<FxLayer>("FxLayer");
 		_iconPusher = GetNode<IconPusher>("IconPusher");
+		_menu = GetNode<PetMenu>("PetMenu");
 
 		_view = UsePackIfRequested(_view);
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
-		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect);
+		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		_iconPusher.IconsPushed += _pet.FeedUlt;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
 		_input.DragMoved += _pet.DragTo;
 		_input.ButtonReleased += _window.EndCapture;
 		_input.Released += OnReleased;
-		_input.QuitRequested += OnQuitRequested;
+		_input.MenuRequested += _menu.PopupAt;
+		_menu.PushingPausedChanged += OnPushingPausedChanged;
+		_menu.HiddenChanged += OnHiddenChanged;
+		_menu.AutoUltChanged += OnAutoUltChanged;
+		_menu.QuitRequested += OnQuitRequested;
+		_menu.Opening += OnMenuOpening;
+		_menu.RestoreRequested += OnRestoreRequested;
 		_windows.WindowsChanged += _pet.UpdateObstacles;
-		_windows.Begin(_window.ScreenRect);
+		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
 
 	public override void _ExitTree()
 	{
+		if (_duplicate)
+		{
+			return;
+		}
+		_iconPusher.IconsPushed -= _pet.FeedUlt;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;
 		_input.ButtonReleased -= _window.EndCapture;
 		_input.Released -= OnReleased;
-		_input.QuitRequested -= OnQuitRequested;
+		_input.MenuRequested -= _menu.PopupAt;
+		_menu.PushingPausedChanged -= OnPushingPausedChanged;
+		_menu.HiddenChanged -= OnHiddenChanged;
+		_menu.AutoUltChanged -= OnAutoUltChanged;
+		_menu.QuitRequested -= OnQuitRequested;
+		_menu.Opening -= OnMenuOpening;
+		_menu.RestoreRequested -= OnRestoreRequested;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 	}
 
@@ -82,6 +126,67 @@ public partial class Main : Node2D
 	}
 
 	private void OnQuitRequested() => GetTree().Quit();
+
+	/// <summary>Offers each day's first snapshot: the one taken before the pet touched that day's desktop.</summary>
+	private void OnMenuOpening()
+	{
+		var names = new List<string>();
+		if (Directory.Exists(IconPusher.SnapshotDirectory))
+		{
+			foreach (string file in Directory.EnumerateFiles(IconPusher.SnapshotDirectory))
+			{
+				names.Add(Path.GetFileName(file));
+			}
+		}
+		_menu.SetSnapshots(IconSnapshotStore.DailyFirsts(names));
+	}
+
+	private void OnRestoreRequested(string fileName)
+	{
+		IconSnapshot snapshot;
+		try
+		{
+			snapshot = IconSnapshot.FromJson(File.ReadAllText(Path.Combine(IconPusher.SnapshotDirectory, fileName)));
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+		{
+			PetMenu.ShowMessage($"Could not read the snapshot: {e.Message}");
+			return;
+		}
+
+		(int Placed, int Missing)? result = _iconPusher.Restore(snapshot);
+		PetMenu.ShowMessage(result is { } r
+			? $"Put {r.Placed} icons back." + (r.Missing > 0 ? $" {r.Missing} icons from the snapshot are no longer on the desktop." : "")
+			: "Could not reach the desktop. Is Explorer running?");
+	}
+
+	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
+
+	private void OnAutoUltChanged(bool on) => _pet.AutoUlt = on;
+
+	/// <summary>
+	/// Hiding freezes the pet where it is (no motion, no skill casts, so nothing is pushed) and makes the
+	/// whole window click-through; showing picks up exactly where it stopped. IconPusher keeps running so
+	/// a slide already under way still ends with a real placement.
+	/// </summary>
+	private void OnHiddenChanged(bool hidden)
+	{
+		ProcessModeEnum mode = hidden ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+		_pet.ProcessMode = mode;
+		_view.ProcessMode = mode;
+		_fx.ProcessMode = mode;
+		_input.ProcessMode = mode;
+		_view.Visible = !hidden;
+		_fx.Visible = !hidden;
+		if (hidden)
+		{
+			_window.ClearInteractiveRegion();
+		}
+		else
+		{
+			_view.ResendRegion();
+		}
+	}
 
 	/// <summary>
 	/// `-- --pack DIR` swaps the placeholder for a character pack (relative paths are from the project

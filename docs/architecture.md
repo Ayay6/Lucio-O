@@ -17,7 +17,8 @@ Main (Node2D)                       src/app/Main.tscn + Main.cs: composition roo
 │     mouse events → intents: grab, drag, throw, click (jump), double-click (toggle mode), quit
 ├── FxLayer (Node2D, step 9)        src/pet/fx/FxLayer.cs: sound / heal waves sprayed from the speaker
 ├── IconPusher (Node)               src/pet/fx/IconPusher.cs: the waves push desktop icons
-└── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+├── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+└── PetMenu (Node)                  src/ui/PetMenu.cs: tray icon + the menu (pause icon pushing, hide frog, quit)
 ```
 
 States and the brain are plain C# objects rather than nodes because they need nothing from the scene
@@ -47,11 +48,13 @@ the character **only** through the following two things:
 | Mode | enum | Speed / Heal |
 | SpeedRatio | float | 0..1, current speed / mode limit, drives effect intensity |
 | Resting | bool | resting in place after being dropped |
+| UltCharge | float | 0..1, the ultimate's charge (5d) |
+| UltWindUp | float | 0 normally; rises 0..1 during the short warning before the ultimate fires |
 
 ### PetEvents (one-off C# events on PetController)
 
 Implemented: `Ticked(snapshot)`, `Jumped(fromNormal)`, `Landed(impactSpeed, normal)`, `Grabbed()`,
-`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`. Later: `Dodged(dir)`.
+`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`, `UltCast(mode)`. Later: `Dodged(dir)`.
 
 ### Why this lets the art be swapped
 
@@ -145,6 +148,7 @@ Damping always uses `Smoothing.ExpDecay` (src/core/Smoothing.cs); springs use se
 | Throw / let go | any other release | `Released(false)` → thrown with the smoothed hand speed (capped by `MaxThrowSpeed`); letting go slowly = falls. After landing it rests in place for `RestAfterDrop` (1–2 s; `WanderBrain.BeginRest`, `PetBody.Resting` sets the target speed to 0 and it brakes normally); a click wakes it |
 | Switch away | focus lost during a drag | treated as a release, so it never "sticks to the hand" |
 | Double-click the character (step 8) | `InputEventMouseButton.DoubleClick` | toggle mode |
+| Right-click the character | `InputEventMouseButton` right | `MenuRequested(screenPos)` → the same menu as the tray icon |
 | Cursor approaches (step 7) | polling `DisplayServer.MouseGetPosition()` | Dodge (with cooldown) |
 
 "Grab on press" turns a click into "pick up and put down": on a quick click the character is put back
@@ -169,6 +173,25 @@ state machine class).
   click → jump
 - The skill beat is a logic event, `PetController.SkillCast` (every `SkillInterval`): FxLayer sprays
   the waves and PetView's `OnSkillCast` plays the raise-the-speaker pose, in sync
+
+## 5a. Ultimate charge (src/core/UltMeter.cs)
+
+- `UltMeter` (core, pure, unit tested) fills with **time**, on every tick. Each charge takes a random time
+  between `UltMinSeconds` and `UltMaxSeconds` (MotionTuning, 120–180 s), drawn again after every release,
+  so the ultimate comes at irregular moments
+- Pushed icons speed it up: `IconPusher.IconsPushed` (one per icon a skill wave starts pushing) is wired by
+  `Main` to `PetController.FeedUlt`, which adds `UltSecondsPerPushedIcon` (2 s) worth of charge per icon.
+  Logic never references the effects; only the composition root connects them
+- When full and auto-release is on, it winds up for `UltWindUpSeconds` (1.2 s), then `PetController.UltCast`
+  fires and the charge empties. A wind-up pauses while the frog is held or resting and carries on after,
+  so being picked up mid-flash delays the ultimate instead of losing it
+- With "Auto ultimate" unchecked in the menu (7) a full charge just waits; checking it again releases it
+- `FrogView` shows the charge on the speaker's indicator light: dim when empty, brighter with a growing
+  halo as it fills, a slow breathing glow when full, a flash that speeds up during the wind-up. The
+  "Ultimate light" export group tunes it. The light and halo use the mode accent, so the look stays the
+  frog's own
+- `UltCast` has no effect of its own yet; the sound-barrier wave that pushes icons comes next
+- `-- --ult-seconds N` fills it in N seconds to try it quickly; `-- --debug-motion` prints `[ult]` lines
 
 ## 5b. Effects layer (src/pet/fx/FxLayer.cs)
 
@@ -195,6 +218,19 @@ state machine class).
   icons back
 - Does nothing when "Auto arrange icons" is on (explorer would rearrange them at once); with "Align icons
   to grid" they may snap to the grid
+- **Startup snapshot**: before anything is pushed, `IconPusher` reads the whole desktop layout through
+  the shell view (`DesktopIcons.TryReadLayout`: every icon's parsing name, display name and view
+  position; covered icons too) and `IconSnapshotStore` (`src/core/IconSnapshot.cs`, unit tested) writes
+  it to `%APPDATA%\Godot\app_userdata\Lucio-O\icon-snapshots\icons-YYYYMMDD-HHmmss.json`. Icons are
+  keyed by parsing name (full path or `::{GUID}`), never by list index, which changes on every refresh.
+  If the layout can't be read or saved, **nothing is pushed for the whole run**. One snapshot per start;
+  the first of each day is kept for good (the restore default, taken before the pet touched that day's
+  desktop), later ones are deleted after `SnapshotKeepDays` (14)
+- **Restore**: the menu's "Restore desktop icons" lists each day's first snapshot (newest first, at most
+  `MaxRestoreChoices`). After a native confirm dialog, `DesktopIcons.Restore` matches icons by parsing
+  name (`IconSnapshot.PlanRestore`) and places them all in one `SelectAndPositionItems` call, so explorer
+  keeps the layout after a refresh. Icons created since the snapshot are not moved; pushes still sliding
+  are dropped first. A native message reports how many were placed and how many no longer exist
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)
   but a full read of 39 icons takes about 4-5.5 ms, and a slide used to send one synchronous message per
@@ -220,4 +256,34 @@ state machine class).
   slip off the small region and lose the release
 - The window never takes focus (`no_focus`), and once a second it restores its rectangle if a fullscreen
   game's resolution switch changed it
-- Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later
+- Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later.
+  On a multi-monitor desktop the pet, its walls, the windows it rides and the icons it pushes are all limited
+  to the primary monitor's usable area: windows mostly on other monitors are ignored, and icons on other
+  monitors are never pushed
+- Coordinates: Godot's screen origin is the top-left of all monitors together, Win32's is the primary
+  monitor's top-left. `NativeOffset` (the primary monitor's position in Godot coordinates) converts
+  between them through `ScreenSpace` (core); `DesktopIcons` and `WindowTracker` convert every Win32
+  position they read or write, so the rest of the code only sees Godot coordinates. The Win32 values used
+  (DWM frame bounds, icon positions, the icon view's origin read in a per-monitor-DPI scope) are physical
+  pixels, which equal Godot's pixels on the primary monitor
+- One pet per user session (`SingleInstance`, a named mutex `Local\LucioO.SingleInstance`): `Main._EnterTree`
+  checks it before any child's `_Ready`, and a second launch disables its nodes and quits at once, so it
+  never reads or pushes icons. Two pets would push the same icons and double the cost of the
+  full-screen transparent window. Windows frees the mutex when the process ends, even after a crash
+
+## 7. Tray icon and menu (src/ui/PetMenu.cs)
+
+- `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
+  startup (`FrogIcon`, FrogView's palette), so there is no icon file
+- One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
+  pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
+  submenu (5c). It only reports choices; `Main` wires them up
+- The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
+  native menu tracks the mouse and closes on an outside click without it
+- Godot's screen coordinates start at the top-left of all monitors together; the native menu uses
+  Windows' coordinates (origin at the primary monitor). `PopupAt` converts, otherwise the menu opens on
+  another monitor when there are monitors left of or above the primary one
+- Hide freezes the pet in place (PetController, PetView, FxLayer, PetInput disabled: no motion, no skill
+  casts, so no pushing) and clears the clickable region so the whole window clicks through.
+  IconPusher keeps running so a slide already under way still ends with a real placement. Show resumes
+  exactly where it stopped
