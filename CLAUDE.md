@@ -47,6 +47,8 @@ Read both before implementing a step; when the architecture changes, update them
 - No afterimages or speed lines (the user finds them dizzying).
 - Each spray pushes the visible desktop icons inside the fan away, and they stay in their new
   position (user request: no snapping back).
+- Before the first push of a run, the whole desktop layout is saved as a snapshot; no snapshot, no
+  pushing for that run (see architecture 5c). Restoring from a snapshot is a later step.
 - The character should feel alive: FrogView uses procedural animation (alternating push-offs, bobbing,
   arm swing, blinking, one expression/pose per motion state, raising the speaker and shouting when
   spraying).

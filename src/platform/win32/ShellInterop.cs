@@ -18,6 +18,14 @@ internal static class ShellInterop
 	public const int SwcDesktop = 8;
 	public const int SwfoNeedDispatch = 1;
 	public const uint SvsiPositionItem = 0x80;
+	public static readonly Guid IidShellFolder = new("000214E6-0000-0000-C000-000000000046");
+	/// <summary>SVGIO_ALLVIEW: every item in the view, not only the selected ones.</summary>
+	public const uint SvgioAllView = 2;
+	public const uint ShgdnNormal = 0;
+	/// <summary>SHGDN_FORPARSING: a full path, or ::{GUID} for virtual items; unique on the desktop.</summary>
+	public const uint ShgdnForParsing = 0x8000;
+	/// <summary>Size of STRRET on 64-bit Windows: 4-byte type, padding, 260-byte union aligned to 8.</summary>
+	public const int StrRetSize = 272;
 
 	[ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
 	public interface IShellWindows
@@ -50,13 +58,18 @@ internal static class ShellInterop
 	[ComImport, Guid("CDE725B0-CCC9-4519-917E-325D72FAB4CE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	public interface IFolderView
 	{
-		// GetCurrentViewMode, SetCurrentViewMode, GetFolder
-		void _VtblGap1_3();
+		// GetCurrentViewMode, SetCurrentViewMode
+		void _VtblGap1_2();
+
+		[return: MarshalAs(UnmanagedType.IUnknown)]
+		object GetFolder(in Guid riid);
 
 		IntPtr Item(int index);
 
-		// ItemCount, Items, GetSelectionMarkedItem, GetFocusedItem
-		void _VtblGap2_4();
+		int ItemCount(uint flags);
+
+		// Items, GetSelectionMarkedItem, GetFocusedItem
+		void _VtblGap2_3();
 
 		NativeMethods.Point GetItemPosition(IntPtr pidl);
 
@@ -73,6 +86,21 @@ internal static class ShellInterop
 		void SelectAndPositionItems(uint count, [In, MarshalAs(UnmanagedType.LPArray)] IntPtr[] pidls,
 			[In, MarshalAs(UnmanagedType.LPArray)] NativeMethods.Point[] points, uint flags);
 	}
+
+	[ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	public interface IShellFolder
+	{
+		// ParseDisplayName, EnumObjects, BindToObject, BindToStorage, CompareIDs, CreateViewObject,
+		// GetAttributesOf, GetUIObjectOf
+		void _VtblGap1_8();
+
+		/// <summary><paramref name="name"/> points to a caller-owned STRRET buffer of <see cref="StrRetSize"/> bytes.</summary>
+		void GetDisplayNameOf(IntPtr pidl, uint flags, IntPtr name);
+	}
+
+	/// <summary>Turns a STRRET into a string and frees whatever the STRRET owned.</summary>
+	[DllImport("shlwapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+	public static extern void StrRetToBSTR(IntPtr strRet, IntPtr pidl, [MarshalAs(UnmanagedType.BStr)] out string name);
 
 	/// <summary>The desktop's folder view, or null if explorer's desktop is not available.</summary>
 	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
