@@ -23,7 +23,7 @@ public sealed class IconSlideAnimator : IDisposable
 	private const int JoinTimeoutMs = 250;
 
 	/// <summary>One slide, in the list view's client coordinates, timed with <see cref="Stopwatch"/> ticks.</summary>
-	private readonly record struct Slide(IntPtr ListView, int Index, Vector2 From, Vector2 To, long Start, long Duration);
+	private readonly record struct Slide(IntPtr ListView, int Index, Vector2 From, Vector2 To, long Start, long Duration, int Generation);
 
 	private readonly ConcurrentQueue<Slide> _incoming = new();
 	private readonly ConcurrentQueue<int> _finished = new();
@@ -32,6 +32,8 @@ public sealed class IconSlideAnimator : IDisposable
 	private readonly Thread _thread;
 	private readonly long _stepTicks;
 	private volatile bool _stop;
+	/// <summary>Bumped by <see cref="CancelAll"/>; slides started before the bump are dropped.</summary>
+	private volatile int _generation;
 
 	public IconSlideAnimator(float stepsPerSecond)
 	{
@@ -43,7 +45,20 @@ public sealed class IconSlideAnimator : IDisposable
 	/// <summary>Starts a slide; one already running for the same icon is replaced (and never reported finished).</summary>
 	public void Start(IntPtr listView, int index, Vector2 fromClient, Vector2 toClient, float seconds)
 	{
-		_incoming.Enqueue(new Slide(listView, index, fromClient, toClient, Stopwatch.GetTimestamp(), (long)(seconds * Stopwatch.Frequency)));
+		_incoming.Enqueue(new Slide(listView, index, fromClient, toClient, Stopwatch.GetTimestamp(), (long)(seconds * Stopwatch.Frequency), _generation));
+		_wake.Set();
+	}
+
+	/// <summary>
+	/// Drops every slide started so far, mid-way, without sending further steps or reporting them finished
+	/// (e.g. before a restore puts icons somewhere else). At most one step already being sent still lands.
+	/// </summary>
+	public void CancelAll()
+	{
+		Interlocked.Increment(ref _generation);
+		while (_finished.TryDequeue(out _))
+		{
+		}
 		_wake.Set();
 	}
 
@@ -62,8 +77,20 @@ public sealed class IconSlideAnimator : IDisposable
 	{
 		while (!_stop)
 		{
+			int generation = _generation;
+			for (int i = _active.Count - 1; i >= 0; i--)
+			{
+				if (_active[i].Generation != generation)
+				{
+					_active.RemoveAt(i);
+				}
+			}
 			while (_incoming.TryDequeue(out Slide slide))
 			{
+				if (slide.Generation != generation)
+				{
+					continue;
+				}
 				// A new slide for an icon already sliding takes over from where that one is.
 				_active.RemoveAll(active => active.Index == slide.Index);
 				_active.Add(slide);
