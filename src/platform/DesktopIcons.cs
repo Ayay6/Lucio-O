@@ -20,6 +20,7 @@ public sealed class DesktopIcons
 	private const uint TimeoutMs = 100;
 
 	private readonly IntPtr _ownWindow;
+	private readonly IconSlideAnimator? _slides;
 	private readonly NativeMethods.EnumWindowsProc _coverCallback;
 	private readonly List<Rect2> _covering = new();
 	private IntPtr _listView;
@@ -27,9 +28,11 @@ public sealed class DesktopIcons
 	private Vector2 _clientOrigin;
 	private ShellInterop.IFolderView? _folderView;
 
-	public DesktopIcons(IntPtr ownWindow)
+	/// <param name="slides">Plays <see cref="StartSlide"/>; without it this instance only reads and places.</param>
+	public DesktopIcons(IntPtr ownWindow, IconSlideAnimator? slides = null)
 	{
 		_ownWindow = ownWindow;
+		_slides = slides;
 		_coverCallback = CollectCovering;
 	}
 
@@ -111,6 +114,21 @@ public sealed class DesktopIcons
 		// MAKELPARAM: two signed 16-bit coordinates.
 		var lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
 		Send(NativeMethods.LvmSetItemPosition, (IntPtr)index, lParam, out _);
+	}
+
+	/// <summary>
+	/// Slides icon <paramref name="index"/> from <paramref name="from"/> to <paramref name="to"/> (screen pixels)
+	/// over <paramref name="seconds"/> without blocking the caller. When the slide's last step is sent the
+	/// animator reports the index; finish it with <see cref="Place"/>. False if it could not start.
+	/// </summary>
+	public bool StartSlide(int index, Vector2 from, Vector2 to, float seconds)
+	{
+		if (_slides is null || !Find())
+		{
+			return false;
+		}
+		_slides.Start(_listView, index, from - _clientOrigin, to - _clientOrigin, seconds);
+		return true;
 	}
 
 	/// <summary>

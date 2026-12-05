@@ -196,6 +196,18 @@ state machine class).
 - Does nothing when "Auto arrange icons" is on (explorer would rearrange them at once); with "Align icons
   to grid" they may snap to the grid
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
+- **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)
+  but a full read of 39 icons takes about 4-5.5 ms, and a slide used to send one synchronous message per
+  icon per frame, so a cast or a big push could cost the pet a frame (very visible on a 240 Hz monitor),
+  and slides only updated at the pet's 60 fps. Now:
+  - the cast's icon read runs on a worker task with its own `DesktopIcons` instance (no shared state);
+    the sweep starts in the frame after it finishes (a few ms, the waves have barely left the speaker)
+  - `IconSlideAnimator` (src/platform) plays slides on a background thread at the monitor's refresh rate
+    capped by `MaxSlideStepsPerSecond` (default 120: every step makes explorer repaint the icon). The
+    path is `IconSlide.At` (src/core, eased by time, so a busy explorer gives coarser steps but the same
+    timing). The thread only sends `LVM_SETITEMPOSITION`; the final `Place` (COM, bound to the main
+    thread) happens in `IconPusher` when the animator reports the slide finished
+  - quitting mid-slide places the sliding icons at their targets
 - `-- --debug-icons` prints the icons read and every push
 
 ## 6. Platform layer (src/platform/DesktopWindow.cs)
