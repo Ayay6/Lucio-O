@@ -17,7 +17,8 @@ Main (Node2D)                       src/app/Main.tscn + Main.cs: composition roo
 │     mouse events → intents: grab, drag, throw, click (jump), double-click (toggle mode), quit
 ├── FxLayer (Node2D, step 9)        src/pet/fx/FxLayer.cs: sound / heal waves sprayed from the speaker
 ├── IconPusher (Node)               src/pet/fx/IconPusher.cs: the waves push desktop icons
-└── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+├── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+└── PetMenu (Node)                  src/ui/PetMenu.cs: tray icon + the menu (pause icon pushing, hide frog, quit)
 ```
 
 States and the brain are plain C# objects rather than nodes because they need nothing from the scene
@@ -145,6 +146,7 @@ Damping always uses `Smoothing.ExpDecay` (src/core/Smoothing.cs); springs use se
 | Throw / let go | any other release | `Released(false)` → thrown with the smoothed hand speed (capped by `MaxThrowSpeed`); letting go slowly = falls. After landing it rests in place for `RestAfterDrop` (1–2 s; `WanderBrain.BeginRest`, `PetBody.Resting` sets the target speed to 0 and it brakes normally); a click wakes it |
 | Switch away | focus lost during a drag | treated as a release, so it never "sticks to the hand" |
 | Double-click the character (step 8) | `InputEventMouseButton.DoubleClick` | toggle mode |
+| Right-click the character | `InputEventMouseButton` right | `MenuRequested(screenPos)` → the same menu as the tray icon |
 | Cursor approaches (step 7) | polling `DisplayServer.MouseGetPosition()` | Dodge (with cooldown) |
 
 "Grab on press" turns a click into "pick up and put down": on a quick click the character is put back
@@ -209,3 +211,19 @@ state machine class).
 - The window never takes focus (`no_focus`), and once a second it restores its rectangle if a fullscreen
   game's resolution switch changed it
 - Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later
+
+## 7. Tray icon and menu (src/ui/PetMenu.cs)
+
+- `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
+  startup (`FrogIcon`, FrogView's palette), so there is no icon file
+- One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
+  pushing", "Hide frog", "Quit". It only reports choices; `Main` wires them up
+- The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
+  native menu tracks the mouse and closes on an outside click without it
+- Godot's screen coordinates start at the top-left of all monitors together; the native menu uses
+  Windows' coordinates (origin at the primary monitor). `PopupAt` converts, otherwise the menu opens on
+  another monitor when there are monitors left of or above the primary one
+- Hide freezes the pet in place (PetController, PetView, FxLayer, PetInput disabled: no motion, no skill
+  casts, so no pushing) and clears the clickable region so the whole window clicks through.
+  IconPusher keeps running so a slide already under way still ends with a real placement. Show resumes
+  exactly where it stopped

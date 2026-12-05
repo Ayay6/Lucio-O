@@ -77,6 +77,9 @@ public partial class PetView : Node2D
 		}
 	}
 
+	/// <summary>Reports the clickable region again on the next frame, even if the pet has not moved (e.g. after being hidden).</summary>
+	public void ResendRegion() => _lastRegionCenter = new Vector2(float.NaN, float.NaN);
+
 	/// <summary>The pet just sprayed its skill; art can play a cast pose. Default: nothing.</summary>
 	protected virtual void OnSkillCast(PetMode mode)
 	{
