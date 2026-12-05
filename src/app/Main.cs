@@ -35,7 +35,7 @@ public partial class Main : Node2D
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
-		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect);
+		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -44,7 +44,7 @@ public partial class Main : Node2D
 		_input.Released += OnReleased;
 		_input.QuitRequested += OnQuitRequested;
 		_windows.WindowsChanged += _pet.UpdateObstacles;
-		_windows.Begin(_window.ScreenRect);
+		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
 
 	public override void _ExitTree()
