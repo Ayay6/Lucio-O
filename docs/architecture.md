@@ -17,7 +17,8 @@ Main (Node2D)                       src/app/Main.tscn + Main.cs: composition roo
 │     mouse events → intents: grab, drag, throw, click (jump), double-click (toggle mode), quit
 ├── FxLayer (Node2D, step 9)        src/pet/fx/FxLayer.cs: sound / heal waves sprayed from the speaker
 ├── IconPusher (Node)               src/pet/fx/IconPusher.cs: the waves push desktop icons
-└── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+├── WindowTracker (Node)            src/platform/WindowTracker.cs: other windows as walls
+└── PetMenu (Node)                  src/ui/PetMenu.cs: tray icon + the menu (pause icon pushing, hide frog, quit)
 ```
 
 States and the brain are plain C# objects rather than nodes because they need nothing from the scene
@@ -145,6 +146,7 @@ Damping always uses `Smoothing.ExpDecay` (src/core/Smoothing.cs); springs use se
 | Throw / let go | any other release | `Released(false)` → thrown with the smoothed hand speed (capped by `MaxThrowSpeed`); letting go slowly = falls. After landing it rests in place for `RestAfterDrop` (1–2 s; `WanderBrain.BeginRest`, `PetBody.Resting` sets the target speed to 0 and it brakes normally); a click wakes it |
 | Switch away | focus lost during a drag | treated as a release, so it never "sticks to the hand" |
 | Double-click the character (step 8) | `InputEventMouseButton.DoubleClick` | toggle mode |
+| Right-click the character | `InputEventMouseButton` right | `MenuRequested(screenPos)` → the same menu as the tray icon |
 | Cursor approaches (step 7) | polling `DisplayServer.MouseGetPosition()` | Dodge (with cooldown) |
 
 "Grab on press" turns a click into "pick up and put down": on a quick click the character is put back
@@ -195,6 +197,14 @@ state machine class).
   icons back
 - Does nothing when "Auto arrange icons" is on (explorer would rearrange them at once); with "Align icons
   to grid" they may snap to the grid
+- **Startup snapshot**: before anything is pushed, `IconPusher` reads the whole desktop layout through
+  the shell view (`DesktopIcons.TryReadLayout`: every icon's parsing name, display name and view
+  position; covered icons too) and `IconSnapshotStore` (`src/core/IconSnapshot.cs`, unit tested) writes
+  it to `%APPDATA%\Godot\app_userdata\Lucio-O\icon-snapshots\icons-YYYYMMDD-HHmmss.json`. Icons are
+  keyed by parsing name (full path or `::{GUID}`), never by list index, which changes on every refresh.
+  If the layout can't be read or saved, **nothing is pushed for the whole run**. One snapshot per start;
+  the first of each day is kept for good (the restore default, taken before the pet touched that day's
+  desktop), later ones are deleted after `SnapshotKeepDays` (14)
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - `-- --debug-icons` prints the icons read and every push
 
@@ -218,3 +228,19 @@ state machine class).
   position they read or write, so the rest of the code only sees Godot coordinates. The Win32 values used
   (DWM frame bounds, icon positions, the icon view's origin read in a per-monitor-DPI scope) are physical
   pixels, which equal Godot's pixels on the primary monitor
+
+## 7. Tray icon and menu (src/ui/PetMenu.cs)
+
+- `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
+  startup (`FrogIcon`, FrogView's palette), so there is no icon file
+- One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
+  pushing", "Hide frog", "Quit". It only reports choices; `Main` wires them up
+- The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
+  native menu tracks the mouse and closes on an outside click without it
+- Godot's screen coordinates start at the top-left of all monitors together; the native menu uses
+  Windows' coordinates (origin at the primary monitor). `PopupAt` converts, otherwise the menu opens on
+  another monitor when there are monitors left of or above the primary one
+- Hide freezes the pet in place (PetController, PetView, FxLayer, PetInput disabled: no motion, no skill
+  casts, so no pushing) and clears the clickable region so the whole window clicks through.
+  IconPusher keeps running so a slide already under way still ends with a real placement. Show resumes
+  exactly where it stopped

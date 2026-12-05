@@ -36,7 +36,8 @@ public partial class PetInput : Node
 	public event Action? ButtonReleased;
 	/// <summary>What the press turned out to be. The pet stays held until this fires.</summary>
 	public event Action<ReleaseKind>? Released;
-	public event Action? QuitRequested;
+	/// <summary>Right-click on the pet. Argument: cursor position in screen pixels, for the menu.</summary>
+	public event Action<Vector2I>? MenuRequested;
 
 	private bool _held;
 	private bool _moved;
@@ -83,8 +84,7 @@ public partial class PetInput : Node
 				break;
 
 			case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when !_held && !_pendingClick:
-				// Temporary exit until the tray icon exists (roadmap step 10).
-				QuitRequested?.Invoke();
+				MenuRequested?.Invoke(DisplayServer.MouseGetPosition());
 				break;
 		}
 	}

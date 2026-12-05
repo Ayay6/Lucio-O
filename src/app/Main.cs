@@ -7,6 +7,7 @@ using LucioO.Pet.Logic;
 using LucioO.Pet.View;
 using LucioO.Pet.View.Sprites;
 using LucioO.Platform;
+using LucioO.Ui;
 
 namespace LucioO.App;
 
@@ -20,6 +21,7 @@ public partial class Main : Node2D
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
 	private IconPusher _iconPusher = null!;
+	private PetMenu _menu = null!;
 
 	public override void _Ready()
 	{
@@ -30,6 +32,7 @@ public partial class Main : Node2D
 		_windows = GetNode<WindowTracker>("WindowTracker");
 		_fx = GetNode<FxLayer>("FxLayer");
 		_iconPusher = GetNode<IconPusher>("IconPusher");
+		_menu = GetNode<PetMenu>("PetMenu");
 
 		_view = UsePackIfRequested(_view);
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
@@ -42,7 +45,10 @@ public partial class Main : Node2D
 		_input.DragMoved += _pet.DragTo;
 		_input.ButtonReleased += _window.EndCapture;
 		_input.Released += OnReleased;
-		_input.QuitRequested += OnQuitRequested;
+		_input.MenuRequested += _menu.PopupAt;
+		_menu.PushingPausedChanged += OnPushingPausedChanged;
+		_menu.HiddenChanged += OnHiddenChanged;
+		_menu.QuitRequested += OnQuitRequested;
 		_windows.WindowsChanged += _pet.UpdateObstacles;
 		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
@@ -54,7 +60,10 @@ public partial class Main : Node2D
 		_input.DragMoved -= _pet.DragTo;
 		_input.ButtonReleased -= _window.EndCapture;
 		_input.Released -= OnReleased;
-		_input.QuitRequested -= OnQuitRequested;
+		_input.MenuRequested -= _menu.PopupAt;
+		_menu.PushingPausedChanged -= OnPushingPausedChanged;
+		_menu.HiddenChanged -= OnHiddenChanged;
+		_menu.QuitRequested -= OnQuitRequested;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 	}
 
@@ -82,6 +91,32 @@ public partial class Main : Node2D
 	}
 
 	private void OnQuitRequested() => GetTree().Quit();
+
+	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
+
+	/// <summary>
+	/// Hiding freezes the pet where it is (no motion, no skill casts, so nothing is pushed) and makes the
+	/// whole window click-through; showing picks up exactly where it stopped. IconPusher keeps running so
+	/// a slide already under way still ends with a real placement.
+	/// </summary>
+	private void OnHiddenChanged(bool hidden)
+	{
+		ProcessModeEnum mode = hidden ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+		_pet.ProcessMode = mode;
+		_view.ProcessMode = mode;
+		_fx.ProcessMode = mode;
+		_input.ProcessMode = mode;
+		_view.Visible = !hidden;
+		_fx.Visible = !hidden;
+		if (hidden)
+		{
+			_window.ClearInteractiveRegion();
+		}
+		else
+		{
+			_view.ResendRegion();
+		}
+	}
 
 	/// <summary>
 	/// `-- --pack DIR` swaps the placeholder for a character pack (relative paths are from the project

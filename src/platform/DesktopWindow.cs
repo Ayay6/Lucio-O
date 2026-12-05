@@ -118,6 +118,13 @@ public partial class DesktopWindow : Node
 		_petRegion = polygon;
 	}
 
+	/// <summary>No mouse input anywhere (the pet is hidden) until the next <see cref="SetInteractiveRegion"/>.</summary>
+	public void ClearInteractiveRegion()
+	{
+		_petRegion = null;
+		_capturing = false;
+	}
+
 	/// <summary>
 	/// While dragging, the whole window takes the mouse so a fast drag cannot slip off the pet
 	/// and lose the release.

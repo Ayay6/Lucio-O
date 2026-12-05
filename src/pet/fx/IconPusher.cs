@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Godot;
+using LucioO.Core;
 using LucioO.Pet.Logic;
 using LucioO.Platform;
 
@@ -24,6 +26,11 @@ public partial class IconPusher : Node
 	[Export] public float SlideDuration { get; set; } = 0.3f;
 	/// <summary>Wave reach in body radii at which pushes are weakest; matches FxLayer's largest reach.</summary>
 	[Export] public float FalloffReach { get; set; } = 3.8f;
+	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
+	[Export] public int SnapshotKeepDays { get; set; } = 14;
+
+	/// <summary>Folder (under the Godot user data dir) that holds the startup layout snapshots.</summary>
+	public const string SnapshotFolder = "icon-snapshots";
 
 	private struct Push
 	{
@@ -44,6 +51,11 @@ public partial class IconPusher : Node
 	/// <summary>A cast's icons were read and its waves may still hit some.</summary>
 	private bool _sweeping;
 	private bool _log;
+	/// <summary>
+	/// Set only once this run's desktop layout is safely on disk. Until then nothing is pushed, and if the
+	/// snapshot fails nothing is pushed for the whole run: the user must always be able to put icons back.
+	/// </summary>
+	private bool _snapshotSaved;
 
 	public void Bind(PetController pet, FxLayer fx, float bodyRadius, Rect2I screenRect, Vector2I nativeOffset)
 	{
@@ -57,6 +69,7 @@ public partial class IconPusher : Node
 		_screen = new Rect2(screenRect.Position, screenRect.Size);
 		_desktop = new DesktopIcons((IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle), nativeOffset);
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
+		_snapshotSaved = SaveSnapshot(_desktop);
 		pet.SkillCast += OnSkillCast;
 		if (_log)
 		{
@@ -94,7 +107,7 @@ public partial class IconPusher : Node
 
 	private void OnSkillCast(PetMode mode)
 	{
-		if (!Enabled || _desktop is null || !_desktop.CanMove || !_desktop.CollectVisible(_icons))
+		if (!Enabled || !_snapshotSaved || _desktop is null || !_desktop.CanMove || !_desktop.CollectVisible(_icons))
 		{
 			_sweeping = false;
 			return;
@@ -108,6 +121,29 @@ public partial class IconPusher : Node
 			_hit.Add(false);
 		}
 		_sweeping = _icons.Count > 0;
+	}
+
+	/// <summary>Writes this start's desktop layout to the user data folder. Runs once, before any push.</summary>
+	private bool SaveSnapshot(DesktopIcons desktop)
+	{
+		var layout = new List<IconPlacement>();
+		if (!desktop.TryReadLayout(layout))
+		{
+			GD.PushWarning("[icons] Could not read the desktop layout; icons will not be pushed this run.");
+			return false;
+		}
+		string directory = Path.GetFullPath(Path.Combine(OS.GetUserDataDir(), SnapshotFolder));
+		try
+		{
+			string path = IconSnapshotStore.Save(directory, new IconSnapshot(DateTime.Now, layout), SnapshotKeepDays);
+			GD.Print($"[icons] snapshot of {layout.Count} desktop icons saved to {path}");
+			return true;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+		{
+			GD.PushWarning($"[icons] Could not save the desktop snapshot ({e.Message}); icons will not be pushed this run.");
+			return false;
+		}
 	}
 
 	/// <summary>Starts a push for every icon the waves cover this frame.</summary>
