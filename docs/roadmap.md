@@ -16,7 +16,7 @@ Every step ends with something that runs and can be seen. Each step = one branch
 | 7 | Dodge when the cursor approaches | No jitter; has a cooldown |
 | 8 | ✅ Modes: random switch every 15–40 s + double-click to switch; heal mode speed ×0.55, smoothed by braking | Speed changes smoothly on switching |
 | 9 | ✅ FX: green sound waves / yellow heal waves sprayed from the speaker, three per cast, shoe glow in the mode color (afterimages and speed lines removed after feedback); frame rate capped at 60 | Measured (debug build) 2.65% speed / 1.92% heal total CPU |
-| 10 | Polish: tray icon / quit, start with Windows (optional), export an exe | Double-clicking the exe runs it |
+| 10 | Polish: ✅ tray icon + menu (pause icon pushing / hide frog / quit, also on right-click); start with Windows (optional), export an exe | Double-clicking the exe runs it |
 
 ## Phase 1.5 — Other windows as walls
 

@@ -27,6 +27,11 @@ public partial class PetController : Node
 	public event Action<PetMode>? ModeChanged;
 	/// <summary>The speaker sprays its skill (sound waves in speed mode, healing waves in heal mode).</summary>
 	public event Action<PetMode>? SkillCast;
+	/// <summary>The ultimate fires (its charge is full and the wind-up flash is over). Argument: the current mode.</summary>
+	public event Action<PetMode>? UltCast;
+
+	/// <summary>Fire the ultimate on its own when charged. Off: a full charge waits until this is turned back on.</summary>
+	public bool AutoUlt { get; set; } = true;
 
 	public PetSnapshot Snapshot { get; private set; }
 	public Locomotion Locomotion { get; private set; }
@@ -42,6 +47,10 @@ public partial class PetController : Node
 	private bool _log;
 	private float _untilCast;
 	private float _sinceCast;
+	private readonly UltMeter _ult = new();
+	private float _ultChargeSeconds;
+	private float? _ultSecondsOverride;
+	private readonly Random _ultRandom = new();
 
 	public MotionTuning RequireTuning() =>
 		Tuning ?? throw new InvalidOperationException($"{Name} needs a MotionTuning resource assigned.");
@@ -75,6 +84,8 @@ public partial class PetController : Node
 		_untilCast = t.SkillInterval * 0.3f;
 		// Run with `-- --debug-motion` to print jumps and landings.
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-motion") >= 0;
+		_ultSecondsOverride = UltSecondsOverride();
+		RollUltSeconds();
 		// `-- --start-heal` starts in heal mode, to check heal visuals without waiting for a switch.
 		if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--start-heal") >= 0)
 		{
@@ -223,12 +234,74 @@ public partial class PetController : Node
 			}
 		}
 
+		StepUlt(dt);
+
 		_body.SquashStep(dt);
-		Snapshot = _body.ToSnapshot(Locomotion, Mode);
+		MotionTuning tuning = RequireTuning();
+		Snapshot = _body.ToSnapshot(Locomotion, Mode) with
+		{
+			UltCharge = _ult.Charge,
+			UltWindUp = _ult.WindUpProgress(tuning.UltWindUpSeconds),
+		};
 		Ticked?.Invoke(Snapshot);
 	}
 
 	private bool IsOnSurface => Locomotion is Locomotion.WallRide or Locomotion.Landing;
+
+	/// <summary>
+	/// Speeds up the ultimate: every icon a skill pushed adds <see cref="MotionTuning.UltSecondsPerPushedIcon"/>
+	/// seconds' worth of charge. Called by the composition root, so logic never references the effects.
+	/// </summary>
+	public void FeedUlt(int pushedIcons)
+	{
+		_ult.AddSeconds(pushedIcons * RequireTuning().UltSecondsPerPushedIcon, _ultChargeSeconds);
+	}
+
+	/// <summary>Draws this cycle's charge time from [UltMinSeconds, UltMaxSeconds] (or uses `--ult-seconds`).</summary>
+	private void RollUltSeconds()
+	{
+		MotionTuning t = RequireTuning();
+		_ultChargeSeconds = _ultSecondsOverride ?? UltMeter.RollSecondsToFull(t.UltMinSeconds, t.UltMaxSeconds, (float)_ultRandom.NextDouble());
+		if (_log)
+		{
+			GD.Print($"[ult] next charge in {_ultChargeSeconds:0} s");
+		}
+	}
+
+	/// <summary>Charges with time; when full (and AutoUlt is on) flashes briefly, then fires.</summary>
+	private void StepUlt(float dt)
+	{
+		bool resting = _brain!.IsResting;
+		// Time-based: the charge fills on every tick, whatever the pet is doing.
+		const bool charging = true;
+		bool canRelease = Locomotion != Locomotion.Dragged && !resting;
+		bool wasFull = _ult.IsFull;
+		if (_ult.Step(dt, charging, canRelease, AutoUlt, _ultChargeSeconds, RequireTuning().UltWindUpSeconds))
+		{
+			if (_log)
+			{
+				GD.Print($"[ult] cast mode={Mode} at={_body!.Position}");
+			}
+			UltCast?.Invoke(Mode);
+			RollUltSeconds();
+		}
+		else if (_log && !wasFull && _ult.IsFull)
+		{
+			GD.Print("[ult] charged");
+		}
+	}
+
+	/// <summary>`-- --ult-seconds N` fills the ultimate in N seconds instead, to try it without riding for minutes.</summary>
+	private static float? UltSecondsOverride()
+	{
+		string[] args = OS.GetCmdlineUserArgs();
+		int flag = Array.IndexOf(args, "--ult-seconds");
+		return flag >= 0 && flag + 1 < args.Length
+			&& float.TryParse(args[flag + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float seconds)
+			&& seconds > 0f
+				? seconds
+				: null;
+	}
 
 	private void Jump(PetBody body, JumpPlan plan)
 	{
