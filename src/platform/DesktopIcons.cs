@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Godot;
+using LucioO.Core;
 using LucioO.Platform.Win32;
 
 namespace LucioO.Platform;
@@ -156,6 +157,64 @@ public sealed class DesktopIcons
 				Marshal.FreeCoTaskMem(pidl);
 			}
 		}
+	}
+
+	/// <summary>
+	/// Reads every desktop icon (covered or not) with its shell id, name and position in the desktop
+	/// view's coordinates, into <paramref name="into"/>. All or nothing: false, with <paramref name="into"/>
+	/// emptied, if any icon could not be read, since a partial snapshot could not put the desktop back.
+	/// </summary>
+	public bool TryReadLayout(List<IconPlacement> into)
+	{
+		into.Clear();
+		if (!OperatingSystem.IsWindows())
+		{
+			return false;
+		}
+		IntPtr strRet = Marshal.AllocHGlobal(ShellInterop.StrRetSize);
+		try
+		{
+			_folderView ??= ShellInterop.FindDesktopFolderView();
+			if (_folderView is null || _folderView.GetFolder(ShellInterop.IidShellFolder) is not ShellInterop.IShellFolder folder)
+			{
+				return false;
+			}
+			int count = _folderView.ItemCount(ShellInterop.SvgioAllView);
+			for (int i = 0; i < count; i++)
+			{
+				IntPtr pidl = _folderView.Item(i);
+				try
+				{
+					string id = DisplayName(folder, pidl, ShellInterop.ShgdnForParsing, strRet);
+					string name = DisplayName(folder, pidl, ShellInterop.ShgdnNormal, strRet);
+					NativeMethods.Point p = _folderView.GetItemPosition(pidl);
+					into.Add(new IconPlacement(id, name, p.X, p.Y));
+				}
+				finally
+				{
+					Marshal.FreeCoTaskMem(pidl);
+				}
+			}
+			return true;
+		}
+		catch (Exception e) when (e is COMException or InvalidCastException)
+		{
+			// Explorer restarted or the view went away mid-read: the next call looks it up again.
+			_folderView = null;
+			into.Clear();
+			return false;
+		}
+		finally
+		{
+			Marshal.FreeHGlobal(strRet);
+		}
+	}
+
+	private static string DisplayName(ShellInterop.IShellFolder folder, IntPtr pidl, uint flags, IntPtr strRet)
+	{
+		folder.GetDisplayNameOf(pidl, flags, strRet);
+		ShellInterop.StrRetToBSTR(strRet, pidl, out string name);
+		return name;
 	}
 
 	/// <summary>For checks: explorer's own idea of an icon's position (screen pixels), or null.</summary>
