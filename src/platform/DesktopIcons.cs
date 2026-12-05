@@ -216,6 +216,65 @@ public sealed class DesktopIcons
 		}
 	}
 
+	/// <summary>
+	/// Puts every desktop icon the snapshot knows back where it was, in one call through explorer's own
+	/// view so the layout sticks after a refresh. Icons created since the snapshot stay where they are.
+	/// Returns how many icons were placed and how many saved ones are no longer on the desktop, or null
+	/// if the desktop could not be read.
+	/// </summary>
+	public (int Placed, int Missing)? Restore(IconSnapshot snapshot)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return null;
+		}
+		var ids = new List<string>();
+		var pidls = new List<IntPtr>();
+		IntPtr strRet = Marshal.AllocHGlobal(ShellInterop.StrRetSize);
+		try
+		{
+			_folderView ??= ShellInterop.FindDesktopFolderView();
+			if (_folderView is null || _folderView.GetFolder(ShellInterop.IidShellFolder) is not ShellInterop.IShellFolder folder)
+			{
+				return null;
+			}
+			int count = _folderView.ItemCount(ShellInterop.SvgioAllView);
+			for (int i = 0; i < count; i++)
+			{
+				IntPtr pidl = _folderView.Item(i);
+				pidls.Add(pidl);
+				ids.Add(DisplayName(folder, pidl, ShellInterop.ShgdnForParsing, strRet));
+			}
+
+			var plan = snapshot.PlanRestore(ids);
+			if (plan.Count > 0)
+			{
+				var moving = new IntPtr[plan.Count];
+				var points = new NativeMethods.Point[plan.Count];
+				for (int i = 0; i < plan.Count; i++)
+				{
+					moving[i] = pidls[plan[i].CurrentIndex];
+					points[i] = new NativeMethods.Point { X = plan[i].Target.X, Y = plan[i].Target.Y };
+				}
+				_folderView.SelectAndPositionItems((uint)plan.Count, moving, points, ShellInterop.SvsiPositionItem);
+			}
+			return (plan.Count, snapshot.Icons.Count - plan.Count);
+		}
+		catch (Exception e) when (e is COMException or InvalidCastException)
+		{
+			_folderView = null;
+			return null;
+		}
+		finally
+		{
+			foreach (IntPtr pidl in pidls)
+			{
+				Marshal.FreeCoTaskMem(pidl);
+			}
+			Marshal.FreeHGlobal(strRet);
+		}
+	}
+
 	private static string DisplayName(ShellInterop.IShellFolder folder, IntPtr pidl, uint flags, IntPtr strRet)
 	{
 		folder.GetDisplayNameOf(pidl, flags, strRet);
