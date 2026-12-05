@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Godot;
 using LucioO.Core;
 using LucioO.Pet.Logic;
@@ -15,15 +16,26 @@ namespace LucioO.Pet.Fx;
 /// so what gets pushed is exactly what the waves visibly reach, even though they follow the moving
 /// speaker. The desktop itself is behind <see cref="DesktopIcons"/>. Does nothing when
 /// "Auto arrange icons" is on (explorer would undo it).
+/// Nothing here waits on explorer during a frame: a cast's icons are read on a worker thread (the
+/// read takes a few milliseconds, more than a frame on a high refresh rate monitor) and slides are
+/// played by <see cref="IconSlideAnimator"/> on its own thread; only the final placement of each
+/// slide happens here.
 /// </summary>
 public partial class IconPusher : Node
 {
 	[Export] public bool Enabled { get; set; } = true;
+
+	/// <summary>A skill wave started pushing icons. Argument: how many (Main feeds it to the ultimate's charge).</summary>
+	public event Action<int>? IconsPushed;
 	/// <summary>How far an icon hit near the speaker is pushed (px); icons hit at the wave's edge move half as far.</summary>
 	[Export] public float PushDistance { get; set; } = 120f;
 	/// <summary>Speed (green) waves push this many times farther than heal (yellow) waves.</summary>
 	[Export] public float SpeedPushMultiplier { get; set; } = 2f;
 	[Export] public float SlideDuration { get; set; } = 0.3f;
+	/// <summary>Slide steps per second: the monitor's refresh rate up to this cap (each step makes explorer repaint).</summary>
+	[Export] public float MaxSlideStepsPerSecond { get; set; } = 120f;
+	/// <summary>Slide steps per second when the monitor's refresh rate can't be read.</summary>
+	[Export] public float FallbackSlideStepsPerSecond { get; set; } = 60f;
 	/// <summary>Wave reach in body radii at which pushes are weakest; matches FxLayer's largest reach.</summary>
 	[Export] public float FalloffReach { get; set; } = 3.8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
@@ -37,20 +49,22 @@ public partial class IconPusher : Node
 	/// <summary>Absolute path of the snapshot folder.</summary>
 	public static string SnapshotDirectory => Path.GetFullPath(Path.Combine(OS.GetUserDataDir(), SnapshotFolder));
 
-	private struct Push
-	{
-		public int Index;
-		public Vector2 From;
-		public Vector2 To;
-		public float Time;
-	}
-
 	private readonly List<DesktopIcon> _icons = new();
 	private readonly List<bool> _hit = new();
-	private readonly List<Push> _pushes = new();
+	/// <summary>Icons sliding right now, by list index, and where each one lands.</summary>
+	private readonly Dictionary<int, Vector2> _sliding = new();
 	private PetController? _pet;
 	private FxLayer? _fx;
 	private DesktopIcons? _desktop;
+	/// <summary>A second view of the desktop used only by the worker thread, so no state is shared with <see cref="_desktop"/>.</summary>
+	private DesktopIcons? _reader;
+	private IconSlideAnimator? _slides;
+	/// <summary>The worker's icon read for the latest cast, and the list it fills (untouched here until it finishes).</summary>
+	private Task<bool>? _read;
+	private List<DesktopIcon> _readIcons = new();
+	private List<DesktopIcon> _castIcons = new();
+	/// <summary>A restore happened while <see cref="_read"/> was running: its positions are stale, so it is not swept.</summary>
+	private bool _dropRead;
 	private Rect2 _screen;
 	private float _bodyRadius;
 	/// <summary>A cast's icons were read and its waves may still hit some.</summary>
@@ -76,7 +90,12 @@ public partial class IconPusher : Node
 		_fx = fx;
 		_bodyRadius = bodyRadius;
 		_screen = new Rect2(screenRect.Position, screenRect.Size);
-		_desktop = new DesktopIcons((IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle), nativeOffset);
+		var ownWindow = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
+		float refresh = DisplayServer.ScreenGetRefreshRate(DisplayServer.GetPrimaryScreen());
+		float stepRate = IconSlide.StepRate(refresh, MaxSlideStepsPerSecond, FallbackSlideStepsPerSecond);
+		_slides = new IconSlideAnimator(stepRate);
+		_desktop = new DesktopIcons(ownWindow, nativeOffset, _slides);
+		_reader = new DesktopIcons(ownWindow, nativeOffset);
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
 		_snapshotSaved = SaveSnapshot(_desktop);
 		pet.SkillCast += OnSkillCast;
@@ -85,7 +104,7 @@ public partial class IconPusher : Node
 			bool read = _desktop.CollectVisible(_icons);
 			int all = _icons.Count;
 			_icons.RemoveAll(icon => !_screen.HasPoint(icon.Bounds.GetCenter()));
-			GD.Print($"[icons] desktop read={read} visible={all} onPrimary={_icons.Count} canMove={_desktop.CanMove} screen={_screen} nativeOffset={nativeOffset}");
+			GD.Print($"[icons] desktop read={read} visible={all} onPrimary={_icons.Count} canMove={_desktop.CanMove} screen={_screen} nativeOffset={nativeOffset} slideSteps/s={stepRate}");
 			foreach (DesktopIcon icon in _icons)
 			{
 				GD.Print($"[icons]   #{icon.Index} bounds={icon.Bounds}");
@@ -99,6 +118,18 @@ public partial class IconPusher : Node
 		{
 			_pet.SkillCast -= OnSkillCast;
 		}
+		_read?.Wait(500);
+		if (_slides is not null)
+		{
+			_slides.Dispose();
+			_slides = null;
+			// Quitting mid-slide: put those icons where they were headed rather than half way.
+			foreach (KeyValuePair<int, Vector2> slide in _sliding)
+			{
+				_desktop!.Place(slide.Key, slide.Value);
+			}
+			_sliding.Clear();
+		}
 	}
 
 	public override void _Process(double delta)
@@ -107,16 +138,21 @@ public partial class IconPusher : Node
 		{
 			return;
 		}
+		if (_read is not null && _read.IsCompleted)
+		{
+			TakeRead();
+		}
 		if (_sweeping)
 		{
 			Sweep();
 		}
-		Slide((float)delta);
+		FinishSlides();
 	}
 
 	/// <summary>
 	/// Puts the desktop back as <paramref name="snapshot"/> recorded it. Pushes still sliding are dropped
-	/// first, or their last step would move an icon away again right after the restore.
+	/// first, or their last step would move an icon away again right after the restore; a cast's icon read
+	/// still running is dropped too, since it holds the positions from before the restore.
 	/// </summary>
 	public (int Placed, int Missing)? Restore(IconSnapshot snapshot)
 	{
@@ -124,8 +160,10 @@ public partial class IconPusher : Node
 		{
 			return null;
 		}
-		_pushes.Clear();
+		_slides?.CancelAll();
+		_sliding.Clear();
 		_sweeping = false;
+		_dropRead = _read is not null;
 		return _desktop.Restore(snapshot);
 	}
 
@@ -140,12 +178,15 @@ public partial class IconPusher : Node
 		{
 			return null;
 		}
-		foreach (Push push in _pushes)
+		// Stop the animator first so no later step moves an icon after it is put back.
+		_slides?.CancelAll();
+		foreach (KeyValuePair<int, Vector2> slide in _sliding)
 		{
-			PlaceAndRecord(push.Index, push.To);
+			PlaceAndRecord(slide.Key, slide.Value);
 		}
-		_pushes.Clear();
+		_sliding.Clear();
 		_sweeping = false;
+		_dropRead = _read is not null;
 		if (_pushedTo.Count == 0)
 		{
 			return 0;
@@ -171,14 +212,38 @@ public partial class IconPusher : Node
 
 	private void OnSkillCast(PetMode mode)
 	{
-		if (!Enabled || !_snapshotSaved || _desktop is null || !_desktop.CanMove || !_desktop.CollectVisible(_icons))
+		_sweeping = false;
+		if (!Enabled || !_snapshotSaved || _desktop is null || _reader is null || _read is not null || !_desktop.CanMove)
 		{
-			_sweeping = false;
 			return;
 		}
-		// Phase 1 is primary-monitor only: icons on other monitors are never pushed (the clamp below
+		DesktopIcons reader = _reader;
+		List<DesktopIcon> into = _readIcons;
+		_read = Task.Run(() => reader.CollectVisible(into));
+	}
+
+	/// <summary>Takes over a finished worker read and starts sweeping its icons.</summary>
+	private void TakeRead()
+	{
+		bool ok = _read!.Status == TaskStatus.RanToCompletion && _read.Result && !_dropRead;
+		_read = null;
+		_dropRead = false;
+		// Swap lists: the worker fills one while the sweep reads the other.
+		(_castIcons, _readIcons) = (_readIcons, _castIcons);
+		if (!ok || !Enabled)
+		{
+			return;
+		}
+		_icons.Clear();
+		// Phase 1 is primary-monitor only: icons on other monitors are never pushed (the clamp in Sweep
 		// would otherwise pull them onto the primary one).
-		_icons.RemoveAll(icon => !_screen.HasPoint(icon.Bounds.GetCenter()));
+		foreach (DesktopIcon icon in _castIcons)
+		{
+			if (_screen.HasPoint(icon.Bounds.GetCenter()))
+			{
+				_icons.Add(icon);
+			}
+		}
 		_hit.Clear();
 		for (int i = 0; i < _icons.Count; i++)
 		{
@@ -253,11 +318,13 @@ public partial class IconPusher : Node
 			// Keep the whole icon on screen.
 			Vector2 bounds = (icon.Bounds.Position + shift).Clamp(_screen.Position, _screen.End - icon.Bounds.Size);
 			shift = bounds - icon.Bounds.Position;
-			if (shift.LengthSquared() < 1f || IsSliding(icon.Index))
+			if (shift.LengthSquared() < 1f || _sliding.ContainsKey(icon.Index)
+				|| !_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, SlideDuration))
 			{
 				continue;
 			}
-			_pushes.Add(new Push { Index = icon.Index, From = icon.Position, To = icon.Position + shift });
+			_sliding[icon.Index] = icon.Position + shift;
+			IconsPushed?.Invoke(1);
 			if (_log)
 			{
 				GD.Print($"[icons] push #{icon.Index} at {icon.Bounds.GetCenter()} by {shift}");
@@ -265,28 +332,19 @@ public partial class IconPusher : Node
 		}
 	}
 
-	private void Slide(float dt)
+	/// <summary>Places every icon whose slide just ended, through explorer's own view so the new spot sticks.</summary>
+	private void FinishSlides()
 	{
-		for (int i = _pushes.Count - 1; i >= 0; i--)
+		while (_slides is not null && _slides.TryTakeFinished(out int index))
 		{
-			Push push = _pushes[i];
-			push.Time += dt;
-			float t = Mathf.Min(push.Time / SlideDuration, 1f);
-			float eased = 1f - (1f - t) * (1f - t);
-			if (t >= 1f)
+			if (!_sliding.Remove(index, out Vector2 to))
 			{
-				// The last step goes through explorer's own view so the new spot sticks.
-				PlaceAndRecord(push.Index, push.To);
-				if (_log)
-				{
-					GD.Print($"[icons] placed #{push.Index} at {push.To}, explorer says {_desktop!.ShellPosition(push.Index)}");
-				}
-				_pushes.RemoveAt(i);
+				continue;
 			}
-			else
+			PlaceAndRecord(index, to);
+			if (_log)
 			{
-				_desktop!.Move(push.Index, push.From.Lerp(push.To, eased));
-				_pushes[i] = push;
+				GD.Print($"[icons] placed #{index} at {to}, explorer says {_desktop!.ShellPosition(index)}");
 			}
 		}
 	}
@@ -301,15 +359,4 @@ public partial class IconPusher : Node
 		}
 	}
 
-	private bool IsSliding(int index)
-	{
-		foreach (Push push in _pushes)
-		{
-			if (push.Index == index)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 }

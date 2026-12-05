@@ -38,6 +38,19 @@ public partial class FrogView : PetView
 	[Export] public Color SpeedAccent { get; set; } = new(0.3f, 0.95f, 0.45f);
 	[Export] public Color HealAccent { get; set; } = new(1f, 0.82f, 0.2f);
 
+	[ExportGroup("Ultimate light")]
+	/// <summary>How lit the speaker light is with an empty charge (0 = speaker color, 1 = full accent).</summary>
+	[Export] public float UltLightMinBrightness { get; set; } = 0.25f;
+	/// <summary>Halo strength reached just before full (the full light breathes above it).</summary>
+	[Export] public float UltChargeGlow { get; set; } = 0.6f;
+	/// <summary>Halo radius at full glow, in light radii beyond the light itself.</summary>
+	[Export] public float UltHaloScale { get; set; } = 2.2f;
+	[Export] public float UltHaloAlpha { get; set; } = 0.55f;
+	/// <summary>Breaths per second of the full, waiting light.</summary>
+	[Export] public float UltBreatheRate { get; set; } = 0.6f;
+	/// <summary>Flashes per second at the start of the wind-up (three times this at the end).</summary>
+	[Export] public float UltFlashRate { get; set; } = 3f;
+
 	[ExportGroup("Animation")]
 	/// <summary>How much a squash widens the body (volume roughly preserved).</summary>
 	[Export] public float SquashWidening { get; set; } = 0.5f;
@@ -378,7 +391,7 @@ public partial class FrogView : PetView
 		var cone = new Vector2(box.GetCenter().X, cy + 0.05f * r);
 		DrawCircle(cone, 0.085f * r, _accent, true, -1f, true);
 		DrawCircle(cone, 0.045f * r, SpeakerColor, true, -1f, true);
-		DrawCircle(new Vector2(cone.X, box.Position.Y + 0.06f * r), 0.03f * r, _accent, true, -1f, true);
+		DrawUltLight(new Vector2(cone.X, box.Position.Y + 0.06f * r), r);
 		// Fingers over the handle
 		DrawCircle(hand, 0.07f * r, OutlineColor, true, -1f, true);
 		DrawCircle(hand, 0.05f * r, SkinColor, true, -1f, true);
@@ -386,6 +399,35 @@ public partial class FrogView : PetView
 		// Effects spray from the horn's mouth (pet frame before the facing flip; squash ignored).
 		_muzzleLocal = upper * aim * new Vector2(x0 + 0.15f * r, cy);
 		_muzzleAngle = tilt + _aim;
+	}
+
+	/// <summary>
+	/// The speaker's indicator light shows the ultimate's charge: dim when empty, brighter with a growing
+	/// halo as it fills, a slow breathing glow when full, and a fast flash during the wind-up.
+	/// </summary>
+	private void DrawUltLight(Vector2 center, float r)
+	{
+		float charge = _snap.UltCharge;
+		float glow;
+		if (_snap.UltWindUp > 0f)
+		{
+			// Flashes faster as the moment of firing comes closer.
+			float rate = UltFlashRate * (1f + 2f * _snap.UltWindUp);
+			glow = 0.5f + 0.5f * Mathf.Sin(_time * rate * Mathf.Tau);
+		}
+		else if (charge >= 1f)
+		{
+			glow = 0.75f + 0.25f * Mathf.Sin(_time * UltBreatheRate * Mathf.Tau);
+		}
+		else
+		{
+			glow = charge * UltChargeGlow;
+		}
+
+		float radius = 0.03f * r;
+		Color core = SpeakerColor.Lerp(_accent, UltLightMinBrightness + (1f - UltLightMinBrightness) * Mathf.Max(charge, glow));
+		DrawCircle(center, radius * (1f + UltHaloScale * glow), _accent with { A = UltHaloAlpha * glow }, true, -1f, true);
+		DrawCircle(center, radius, core, true, -1f, true);
 	}
 
 	/// <summary>Mode-colored light under the wheels that streaks backward with speed.</summary>

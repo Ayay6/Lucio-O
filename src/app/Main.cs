@@ -24,9 +24,30 @@ public partial class Main : Node2D
 	private FxLayer _fx = null!;
 	private IconPusher _iconPusher = null!;
 	private PetMenu _menu = null!;
+	/// <summary>Another pet is already running: this one does nothing and quits.</summary>
+	private bool _duplicate;
+
+	public override void _EnterTree()
+	{
+		// Runs before any child's _Ready, so a second pet never binds to the desktop or reads its icons.
+		if (SingleInstance.TryAcquire())
+		{
+			return;
+		}
+		_duplicate = true;
+		GD.Print("[app] another Lucio-O is already running; quitting");
+		// Children inherit this: nothing processes during the frame before the quit takes effect.
+		ProcessMode = ProcessModeEnum.Disabled;
+		Visible = false;
+		GetTree().Quit();
+	}
 
 	public override void _Ready()
 	{
+		if (_duplicate)
+		{
+			return;
+		}
 		_window = GetNode<DesktopWindow>("DesktopWindow");
 		_pet = GetNode<PetController>("Pet");
 		_view = GetNode<PetView>("PetView");
@@ -41,6 +62,7 @@ public partial class Main : Node2D
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		_iconPusher.IconsPushed += _pet.FeedUlt;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -50,6 +72,7 @@ public partial class Main : Node2D
 		_input.MenuRequested += _menu.PopupAt;
 		_menu.PushingPausedChanged += OnPushingPausedChanged;
 		_menu.HiddenChanged += OnHiddenChanged;
+		_menu.AutoUltChanged += OnAutoUltChanged;
 		_menu.QuitRequested += OnQuitRequested;
 		_menu.Opening += OnMenuOpening;
 		_menu.RestoreRequested += OnRestoreRequested;
@@ -61,6 +84,11 @@ public partial class Main : Node2D
 
 	public override void _ExitTree()
 	{
+		if (_duplicate)
+		{
+			return;
+		}
+		_iconPusher.IconsPushed -= _pet.FeedUlt;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;
@@ -69,6 +97,7 @@ public partial class Main : Node2D
 		_input.MenuRequested -= _menu.PopupAt;
 		_menu.PushingPausedChanged -= OnPushingPausedChanged;
 		_menu.HiddenChanged -= OnHiddenChanged;
+		_menu.AutoUltChanged -= OnAutoUltChanged;
 		_menu.QuitRequested -= OnQuitRequested;
 		_menu.Opening -= OnMenuOpening;
 		_menu.RestoreRequested -= OnRestoreRequested;
@@ -149,6 +178,8 @@ public partial class Main : Node2D
 	}
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
+
+	private void OnAutoUltChanged(bool on) => _pet.AutoUlt = on;
 
 	/// <summary>
 	/// Hiding freezes the pet where it is (no motion, no skill casts, so nothing is pushed) and makes the

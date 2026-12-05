@@ -21,6 +21,7 @@ public sealed class DesktopIcons
 	private const uint TimeoutMs = 100;
 
 	private readonly IntPtr _ownWindow;
+	private readonly IconSlideAnimator? _slides;
 	private readonly NativeMethods.EnumWindowsProc _coverCallback;
 	private readonly List<Rect2> _covering = new();
 	private IntPtr _listView;
@@ -33,10 +34,12 @@ public sealed class DesktopIcons
 
 	/// <param name="ownWindow">The pet's window, which never counts as covering an icon.</param>
 	/// <param name="nativeOffset">Primary monitor's position in Godot screen coordinates (<see cref="DesktopWindow.NativeOffset"/>).</param>
-	public DesktopIcons(IntPtr ownWindow, Vector2I nativeOffset)
+	/// <param name="slides">Plays <see cref="StartSlide"/>; without it this instance only reads and places.</param>
+	public DesktopIcons(IntPtr ownWindow, Vector2I nativeOffset, IconSlideAnimator? slides = null)
 	{
 		_ownWindow = ownWindow;
 		_nativeOffset = nativeOffset;
+		_slides = slides;
 		_coverCallback = CollectCovering;
 	}
 
@@ -118,6 +121,23 @@ public sealed class DesktopIcons
 		// MAKELPARAM: two signed 16-bit coordinates.
 		var lParam = (IntPtr)((y << 16) | (x & 0xFFFF));
 		Send(NativeMethods.LvmSetItemPosition, (IntPtr)index, lParam, out _);
+	}
+
+	/// <summary>
+	/// Slides icon <paramref name="index"/> from <paramref name="from"/> to <paramref name="to"/> (Godot screen
+	/// pixels) over <paramref name="seconds"/> without blocking the caller. When the slide's last step is sent the
+	/// animator reports the index; finish it with <see cref="Place"/>. False if it could not start.
+	/// </summary>
+	public bool StartSlide(int index, Vector2 from, Vector2 to, float seconds)
+	{
+		if (_slides is null || !Find())
+		{
+			return false;
+		}
+		// Same conversion as Move: the animator works in the list view's client coordinates.
+		Vector2 origin = ViewOrigin;
+		_slides.Start(_listView, index, from - origin, to - origin, seconds);
+		return true;
 	}
 
 	/// <summary>

@@ -48,11 +48,13 @@ the character **only** through the following two things:
 | Mode | enum | Speed / Heal |
 | SpeedRatio | float | 0..1, current speed / mode limit, drives effect intensity |
 | Resting | bool | resting in place after being dropped |
+| UltCharge | float | 0..1, the ultimate's charge (5d) |
+| UltWindUp | float | 0 normally; rises 0..1 during the short warning before the ultimate fires |
 
 ### PetEvents (one-off C# events on PetController)
 
 Implemented: `Ticked(snapshot)`, `Jumped(fromNormal)`, `Landed(impactSpeed, normal)`, `Grabbed()`,
-`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`. Later: `Dodged(dir)`.
+`Thrown(velocity)`, `ModeChanged(mode)`, `SkillCast(mode)`, `UltCast(mode)`. Later: `Dodged(dir)`.
 
 ### Why this lets the art be swapped
 
@@ -172,6 +174,25 @@ state machine class).
 - The skill beat is a logic event, `PetController.SkillCast` (every `SkillInterval`): FxLayer sprays
   the waves and PetView's `OnSkillCast` plays the raise-the-speaker pose, in sync
 
+## 5a. Ultimate charge (src/core/UltMeter.cs)
+
+- `UltMeter` (core, pure, unit tested) fills with **time**, on every tick. Each charge takes a random time
+  between `UltMinSeconds` and `UltMaxSeconds` (MotionTuning, 120–180 s), drawn again after every release,
+  so the ultimate comes at irregular moments
+- Pushed icons speed it up: `IconPusher.IconsPushed` (one per icon a skill wave starts pushing) is wired by
+  `Main` to `PetController.FeedUlt`, which adds `UltSecondsPerPushedIcon` (2 s) worth of charge per icon.
+  Logic never references the effects; only the composition root connects them
+- When full and auto-release is on, it winds up for `UltWindUpSeconds` (1.2 s), then `PetController.UltCast`
+  fires and the charge empties. A wind-up pauses while the frog is held or resting and carries on after,
+  so being picked up mid-flash delays the ultimate instead of losing it
+- With "Auto ultimate" unchecked in the menu (7) a full charge just waits; checking it again releases it
+- `FrogView` shows the charge on the speaker's indicator light: dim when empty, brighter with a growing
+  halo as it fills, a slow breathing glow when full, a flash that speeds up during the wind-up. The
+  "Ultimate light" export group tunes it. The light and halo use the mode accent, so the look stays the
+  frog's own
+- `UltCast` has no effect of its own yet; the sound-barrier wave that pushes icons comes next
+- `-- --ult-seconds N` fills it in N seconds to try it quickly; `-- --debug-motion` prints `[ult]` lines
+
 ## 5b. Effects layer (src/pet/fx/FxLayer.cs)
 
 - Drawn behind the character (before PetView in the scene tree), but `ProcessPriority = 1` makes it use
@@ -219,6 +240,18 @@ state machine class).
   icons already home. The rest go back in one `DesktopIcons.Restore` call. Only the menu's Quit does this;
   killing the process does not (the snapshots and the restore menu still cover that)
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
+- **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)
+  but a full read of 39 icons takes about 4-5.5 ms, and a slide used to send one synchronous message per
+  icon per frame, so a cast or a big push could cost the pet a frame (very visible on a 240 Hz monitor),
+  and slides only updated at the pet's 60 fps. Now:
+  - the cast's icon read runs on a worker task with its own `DesktopIcons` instance (no shared state);
+    the sweep starts in the frame after it finishes (a few ms, the waves have barely left the speaker)
+  - `IconSlideAnimator` (src/platform) plays slides on a background thread at the monitor's refresh rate
+    capped by `MaxSlideStepsPerSecond` (default 120: every step makes explorer repaint the icon). The
+    path is `IconSlide.At` (src/core, eased by time, so a busy explorer gives coarser steps but the same
+    timing). The thread only sends `LVM_SETITEMPOSITION`; the final `Place` (COM, bound to the main
+    thread) happens in `IconPusher` when the animator reports the slide finished
+  - quitting mid-slide places the sliding icons at their targets
 - `-- --debug-icons` prints the icons read and every push
 
 ## 6. Platform layer (src/platform/DesktopWindow.cs)
@@ -241,14 +274,18 @@ state machine class).
   position they read or write, so the rest of the code only sees Godot coordinates. The Win32 values used
   (DWM frame bounds, icon positions, the icon view's origin read in a per-monitor-DPI scope) are physical
   pixels, which equal Godot's pixels on the primary monitor
+- One pet per user session (`SingleInstance`, a named mutex `Local\LucioO.SingleInstance`): `Main._EnterTree`
+  checks it before any child's `_Ready`, and a second launch disables its nodes and quits at once, so it
+  never reads or pushes icons. Two pets would push the same icons and double the cost of the
+  full-screen transparent window. Windows frees the mutex when the process ends, even after a crash
 
 ## 7. Tray icon and menu (src/ui/PetMenu.cs)
 
 - `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
   startup (`FrogIcon`, FrogView's palette), so there is no icon file
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
-  pushing", "Hide frog", "Quit", plus the "Restore desktop icons" submenu (5c). It only reports choices;
-  `Main` wires them up
+  pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
+  submenu (5c). It only reports choices; `Main` wires them up
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses
