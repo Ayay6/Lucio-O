@@ -35,6 +35,12 @@ public partial class MotionTuning : Resource
 	/// <summary>Delay after take-off before a jump's cast, so the speaker has swung to aim downward first.</summary>
 	[Export] public float JumpCastDelay { get; set; } = 0.15f;
 
+	[ExportGroup("Ultimate")]
+	/// <summary>Seconds of riding (not resting, not held, not in the air) to fill the ultimate.</summary>
+	[Export] public float UltChargeSeconds { get; set; } = 300f;
+	/// <summary>When full, the speaker light flashes this long (s) before the ultimate fires.</summary>
+	[Export] public float UltWindUpSeconds { get; set; } = 1.2f;
+
 	[ExportGroup("Lean")]
 	[Export] public float LeanPerAcceleration { get; set; } = 0.00083f;
 	[Export] public float LeanPerSpeed { get; set; } = 0.00025f;

@@ -48,6 +48,7 @@ public partial class Main : Node2D
 		_input.MenuRequested += _menu.PopupAt;
 		_menu.PushingPausedChanged += OnPushingPausedChanged;
 		_menu.HiddenChanged += OnHiddenChanged;
+		_menu.AutoUltChanged += OnAutoUltChanged;
 		_menu.QuitRequested += OnQuitRequested;
 		_windows.WindowsChanged += _pet.UpdateObstacles;
 		_windows.Begin(_window.ScreenRect);
@@ -63,6 +64,7 @@ public partial class Main : Node2D
 		_input.MenuRequested -= _menu.PopupAt;
 		_menu.PushingPausedChanged -= OnPushingPausedChanged;
 		_menu.HiddenChanged -= OnHiddenChanged;
+		_menu.AutoUltChanged -= OnAutoUltChanged;
 		_menu.QuitRequested -= OnQuitRequested;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 	}
@@ -93,6 +95,8 @@ public partial class Main : Node2D
 	private void OnQuitRequested() => GetTree().Quit();
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
+
+	private void OnAutoUltChanged(bool on) => _pet.AutoUlt = on;
 
 	/// <summary>
 	/// Hiding freezes the pet where it is (no motion, no skill casts, so nothing is pushed) and makes the
