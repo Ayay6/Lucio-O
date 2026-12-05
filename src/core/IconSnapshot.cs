@@ -61,26 +61,33 @@ public sealed record IconSnapshot(DateTime TakenAt, IReadOnlyList<IconPlacement>
 	}
 
 	/// <summary>
-	/// Where each icon of <paramref name="currentIds"/> should go to match this snapshot. Icons the snapshot
-	/// does not know (created since) are left out, so a restore never moves them.
+	/// Where icons on the desktop now should go to match this snapshot, as (index into
+	/// <paramref name="currentIds"/>, saved placement). Matching is by id, ignoring case like Windows paths.
+	/// Icons the snapshot does not know (created since) are left out, so a restore never moves them.
 	/// </summary>
-	public List<IconPlacement> PlanRestore(IEnumerable<string> currentIds)
+	public List<(int CurrentIndex, IconPlacement Target)> PlanRestore(IReadOnlyList<string> currentIds)
 	{
 		var byId = new Dictionary<string, IconPlacement>(StringComparer.OrdinalIgnoreCase);
 		foreach (IconPlacement icon in Icons)
 		{
 			byId.TryAdd(icon.Id, icon);
 		}
-		var plan = new List<IconPlacement>();
-		foreach (string id in currentIds)
+		var plan = new List<(int, IconPlacement)>();
+		for (int i = 0; i < currentIds.Count; i++)
 		{
-			if (byId.TryGetValue(id, out IconPlacement? icon))
+			if (byId.TryGetValue(currentIds[i], out IconPlacement? icon))
 			{
-				plan.Add(icon);
+				plan.Add((i, icon));
 			}
 		}
 		return plan;
 	}
+
+	/// <summary>Menu label for a snapshot file: its local date and time, e.g. "2026-12-05 09:12"; null for other files.</summary>
+	public static string? Label(string fileName) =>
+		TryParseFileName(fileName, out DateTime takenAt)
+			? takenAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+			: null;
 }
 
 /// <summary>

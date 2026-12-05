@@ -205,6 +205,11 @@ state machine class).
   If the layout can't be read or saved, **nothing is pushed for the whole run**. One snapshot per start;
   the first of each day is kept for good (the restore default, taken before the pet touched that day's
   desktop), later ones are deleted after `SnapshotKeepDays` (14)
+- **Restore**: the menu's "Restore desktop icons" lists each day's first snapshot (newest first, at most
+  `MaxRestoreChoices`). After a native confirm dialog, `DesktopIcons.Restore` matches icons by parsing
+  name (`IconSnapshot.PlanRestore`) and places them all in one `SelectAndPositionItems` call, so explorer
+  keeps the layout after a refresh. Icons created since the snapshot are not moved; pushes still sliding
+  are dropped first. A native message reports how many were placed and how many no longer exist
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - `-- --debug-icons` prints the icons read and every push
 
@@ -225,7 +230,8 @@ state machine class).
 - `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
   startup (`FrogIcon`, FrogView's palette), so there is no icon file
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
-  pushing", "Hide frog", "Quit". It only reports choices; `Main` wires them up
+  pushing", "Hide frog", "Quit", plus the "Restore desktop icons" submenu (5c). It only reports choices;
+  `Main` wires them up
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses

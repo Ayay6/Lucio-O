@@ -32,6 +32,9 @@ public partial class IconPusher : Node
 	/// <summary>Folder (under the Godot user data dir) that holds the startup layout snapshots.</summary>
 	public const string SnapshotFolder = "icon-snapshots";
 
+	/// <summary>Absolute path of the snapshot folder.</summary>
+	public static string SnapshotDirectory => Path.GetFullPath(Path.Combine(OS.GetUserDataDir(), SnapshotFolder));
+
 	private struct Push
 	{
 		public int Index;
@@ -99,6 +102,21 @@ public partial class IconPusher : Node
 		Slide((float)delta);
 	}
 
+	/// <summary>
+	/// Puts the desktop back as <paramref name="snapshot"/> recorded it. Pushes still sliding are dropped
+	/// first, or their last step would move an icon away again right after the restore.
+	/// </summary>
+	public (int Placed, int Missing)? Restore(IconSnapshot snapshot)
+	{
+		if (_desktop is null)
+		{
+			return null;
+		}
+		_pushes.Clear();
+		_sweeping = false;
+		return _desktop.Restore(snapshot);
+	}
+
 	private void OnSkillCast(PetMode mode)
 	{
 		if (!Enabled || !_snapshotSaved || _desktop is null || !_desktop.CanMove || !_desktop.CollectVisible(_icons))
@@ -123,7 +141,7 @@ public partial class IconPusher : Node
 			GD.PushWarning("[icons] Could not read the desktop layout; icons will not be pushed this run.");
 			return false;
 		}
-		string directory = Path.GetFullPath(Path.Combine(OS.GetUserDataDir(), SnapshotFolder));
+		string directory = SnapshotDirectory;
 		try
 		{
 			string path = IconSnapshotStore.Save(directory, new IconSnapshot(DateTime.Now, layout), SnapshotKeepDays);

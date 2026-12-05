@@ -65,11 +65,19 @@ public class IconSnapshotTests
 			new(@"C:\Desk\b.txt", "b", 2, 2),
 		});
 
-		List<IconPlacement> plan = snapshot.PlanRestore(new[] { @"c:\desk\B.TXT", @"C:\Desk\new.txt" });
+		var plan = snapshot.PlanRestore(new[] { @"C:\Desk\new.txt", @"c:\desk\B.TXT" });
 
-		IconPlacement only = Assert.Single(plan);
-		Assert.Equal(@"C:\Desk\b.txt", only.Id);
-		Assert.Equal(2, only.X);
+		var only = Assert.Single(plan);
+		Assert.Equal(1, only.CurrentIndex);
+		Assert.Equal(@"C:\Desk\b.txt", only.Target.Id);
+		Assert.Equal(2, only.Target.X);
+	}
+
+	[Fact]
+	public void Label_ShowsDateAndMinute()
+	{
+		Assert.Equal("2026-12-05 09:12", IconSnapshot.Label("icons-20261205-091233.json"));
+		Assert.Null(IconSnapshot.Label("readme.txt"));
 	}
 
 	[Fact]
