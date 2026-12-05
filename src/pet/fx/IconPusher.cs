@@ -40,6 +40,8 @@ public partial class IconPusher : Node
 	[Export] public float FalloffReach { get; set; } = 3.8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
+	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
+	[Export] public int UndoTolerance { get; set; } = 2;
 
 	/// <summary>Folder (under the Godot user data dir) that holds the startup layout snapshots.</summary>
 	public const string SnapshotFolder = "icon-snapshots";
@@ -73,6 +75,10 @@ public partial class IconPusher : Node
 	/// snapshot fails nothing is pushed for the whole run: the user must always be able to put icons back.
 	/// </summary>
 	private bool _snapshotSaved;
+	/// <summary>This run's startup layout, kept so <see cref="UndoPushes"/> can put pushed icons back.</summary>
+	private IconSnapshot? _startup;
+	/// <summary>Every icon the pet pushed this run (by shell id) and where it last put it, in view coordinates.</summary>
+	private readonly Dictionary<string, IconPlacement> _pushedTo = new(StringComparer.OrdinalIgnoreCase);
 
 	public void Bind(PetController pet, FxLayer fx, float bodyRadius, Rect2I screenRect, Vector2I nativeOffset)
 	{
@@ -161,6 +167,49 @@ public partial class IconPusher : Node
 		return _desktop.Restore(snapshot);
 	}
 
+	/// <summary>
+	/// Puts back the icons the pet pushed this run, to where this run's startup snapshot has them, unless
+	/// the user has moved them since (see <see cref="PushUndo"/>). Pushes still sliding are finished first so
+	/// they count too. Returns how many icons were put back, or null if the desktop could not be read.
+	/// </summary>
+	public int? UndoPushes()
+	{
+		if (_desktop is null || _startup is null)
+		{
+			return null;
+		}
+		// Stop the animator first so no later step moves an icon after it is put back.
+		_slides?.CancelAll();
+		foreach (KeyValuePair<int, Vector2> slide in _sliding)
+		{
+			PlaceAndRecord(slide.Key, slide.Value);
+		}
+		_sliding.Clear();
+		_sweeping = false;
+		_dropRead = _read is not null;
+		if (_pushedTo.Count == 0)
+		{
+			return 0;
+		}
+		var current = new List<IconPlacement>();
+		if (!_desktop.TryReadLayout(current))
+		{
+			return null;
+		}
+		List<IconPlacement> plan = PushUndo.Plan(_startup, current, _pushedTo, UndoTolerance);
+		if (plan.Count == 0)
+		{
+			return 0;
+		}
+		(int Placed, int Missing)? result = _desktop.Restore(new IconSnapshot(_startup.TakenAt, plan));
+		if (result is { } r)
+		{
+			_pushedTo.Clear();
+			return r.Placed;
+		}
+		return null;
+	}
+
 	private void OnSkillCast(PetMode mode)
 	{
 		_sweeping = false;
@@ -215,7 +264,9 @@ public partial class IconPusher : Node
 		string directory = SnapshotDirectory;
 		try
 		{
-			string path = IconSnapshotStore.Save(directory, new IconSnapshot(DateTime.Now, layout), SnapshotKeepDays);
+			var snapshot = new IconSnapshot(DateTime.Now, layout);
+			string path = IconSnapshotStore.Save(directory, snapshot, SnapshotKeepDays);
+			_startup = snapshot;
 			GD.Print($"[icons] snapshot of {layout.Count} desktop icons saved to {path}");
 			return true;
 		}
@@ -290,11 +341,22 @@ public partial class IconPusher : Node
 			{
 				continue;
 			}
-			_desktop!.Place(index, to);
+			PlaceAndRecord(index, to);
 			if (_log)
 			{
-				GD.Print($"[icons] placed #{index} at {to}, explorer says {_desktop.ShellPosition(index)}");
+				GD.Print($"[icons] placed #{index} at {to}, explorer says {_desktop!.ShellPosition(index)}");
 			}
 		}
 	}
+
+	/// <summary>Finishes a push and remembers where the icon was left, for <see cref="UndoPushes"/>.</summary>
+	private void PlaceAndRecord(int index, Vector2 to)
+	{
+		_desktop!.Place(index, to);
+		if (_desktop.ReadPlacement(index) is { } placed)
+		{
+			_pushedTo[placed.Id] = placed;
+		}
+	}
+
 }

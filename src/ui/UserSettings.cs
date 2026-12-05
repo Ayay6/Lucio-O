@@ -1,0 +1,38 @@
+using Godot;
+
+namespace LucioO.Ui;
+
+/// <summary>
+/// The few choices the user makes in the menu that should survive a restart, kept in
+/// user://settings.cfg (next to the icon snapshots). A missing or unreadable file means defaults.
+/// </summary>
+public static class UserSettings
+{
+	private const string Path = "user://settings.cfg";
+	private const string Section = "menu";
+	private const string RestoreOnQuitKey = "restore_icons_on_quit";
+
+	/// <summary>Put the icons the pet pushed back when quitting from the menu. Default on.</summary>
+	public static bool RestoreOnQuit
+	{
+		get => Load().GetValue(Section, RestoreOnQuitKey, true).AsBool();
+		set
+		{
+			ConfigFile config = Load();
+			config.SetValue(Section, RestoreOnQuitKey, value);
+			Error error = config.Save(Path);
+			if (error != Error.Ok)
+			{
+				GD.PushWarning($"[settings] Could not save {Path}: {error}");
+			}
+		}
+	}
+
+	private static ConfigFile Load()
+	{
+		var config = new ConfigFile();
+		// A missing file is normal on the first run; anything else just means defaults this time.
+		config.Load(Path);
+		return config;
+	}
+}

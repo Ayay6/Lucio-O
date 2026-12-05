@@ -237,6 +237,46 @@ public sealed class DesktopIcons
 	}
 
 	/// <summary>
+	/// Icon <paramref name="index"/>'s shell id, name and position in the desktop view's coordinates (as
+	/// in a snapshot), or null if the desktop could not be read.
+	/// </summary>
+	public IconPlacement? ReadPlacement(int index)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return null;
+		}
+		IntPtr pidl = IntPtr.Zero;
+		IntPtr strRet = Marshal.AllocHGlobal(ShellInterop.StrRetSize);
+		try
+		{
+			_folderView ??= ShellInterop.FindDesktopFolderView();
+			if (_folderView is null || _folderView.GetFolder(ShellInterop.IidShellFolder) is not ShellInterop.IShellFolder folder)
+			{
+				return null;
+			}
+			pidl = _folderView.Item(index);
+			string id = DisplayName(folder, pidl, ShellInterop.ShgdnForParsing, strRet);
+			string name = DisplayName(folder, pidl, ShellInterop.ShgdnNormal, strRet);
+			NativeMethods.Point p = _folderView.GetItemPosition(pidl);
+			return new IconPlacement(id, name, p.X, p.Y);
+		}
+		catch (Exception e) when (e is COMException or InvalidCastException)
+		{
+			_folderView = null;
+			return null;
+		}
+		finally
+		{
+			if (pidl != IntPtr.Zero)
+			{
+				Marshal.FreeCoTaskMem(pidl);
+			}
+			Marshal.FreeHGlobal(strRet);
+		}
+	}
+
+	/// <summary>
 	/// Puts every desktop icon the snapshot knows back where it was, in one call through explorer's own
 	/// view so the layout sticks after a refresh. Icons created since the snapshot stay where they are.
 	/// Returns how many icons were placed and how many saved ones are no longer on the desktop, or null

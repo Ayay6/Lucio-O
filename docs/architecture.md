@@ -231,6 +231,14 @@ state machine class).
   name (`IconSnapshot.PlanRestore`) and places them all in one `SelectAndPositionItems` call, so explorer
   keeps the layout after a refresh. Icons created since the snapshot are not moved; pushes still sliding
   are dropped first. A native message reports how many were placed and how many no longer exist
+- **Restore icons on quit** (menu check item, default on, saved in `user://settings.cfg` by
+  `src/ui/UserSettings.cs`): when the user picks Quit, `IconPusher.UndoPushes` puts back only the icons
+  the pet pushed this run, to where this run's startup snapshot has them. Every finished push records the
+  icon's parsing name and the view position explorer reports (`DesktopIcons.ReadPlacement`); pushes still
+  sliding are finished first. `PushUndo.Plan` (src/core, unit tested) skips icons the user moved after the
+  push (more than `UndoTolerance` px from where the pet left them), icons not in the startup snapshot, and
+  icons already home. The rest go back in one `DesktopIcons.Restore` call. Only the menu's Quit does this;
+  killing the process does not (the snapshots and the restore menu still cover that)
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)
   but a full read of 39 icons takes about 4-5.5 ms, and a slide used to send one synchronous message per

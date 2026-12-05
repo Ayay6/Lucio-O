@@ -76,6 +76,8 @@ public partial class Main : Node2D
 		_menu.QuitRequested += OnQuitRequested;
 		_menu.Opening += OnMenuOpening;
 		_menu.RestoreRequested += OnRestoreRequested;
+		_menu.RestoreOnQuitChanged += OnRestoreOnQuitChanged;
+		_menu.SetRestoreOnQuit(UserSettings.RestoreOnQuit);
 		_windows.WindowsChanged += _pet.UpdateObstacles;
 		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
@@ -99,6 +101,7 @@ public partial class Main : Node2D
 		_menu.QuitRequested -= OnQuitRequested;
 		_menu.Opening -= OnMenuOpening;
 		_menu.RestoreRequested -= OnRestoreRequested;
+		_menu.RestoreOnQuitChanged -= OnRestoreOnQuitChanged;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 	}
 
@@ -125,7 +128,21 @@ public partial class Main : Node2D
 		}
 	}
 
-	private void OnQuitRequested() => GetTree().Quit();
+	/// <summary>
+	/// Quit from the menu. With "Restore icons on quit" on (the default), the icons the pet pushed this
+	/// run go back first, so trying the pet out never leaves a scrambled desktop behind.
+	/// </summary>
+	private void OnQuitRequested()
+	{
+		if (_menu.RestoreOnQuit)
+		{
+			int? restored = _iconPusher.UndoPushes();
+			GD.Print(restored is { } n ? $"[icons] put {n} pushed icons back on quit" : "[icons] could not put pushed icons back on quit");
+		}
+		GetTree().Quit();
+	}
+
+	private static void OnRestoreOnQuitChanged(bool on) => UserSettings.RestoreOnQuit = on;
 
 	/// <summary>Offers each day's first snapshot: the one taken before the pet touched that day's desktop.</summary>
 	private void OnMenuOpening()
