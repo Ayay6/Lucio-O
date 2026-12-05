@@ -49,6 +49,8 @@ public partial class PetController : Node
 	private float _sinceCast;
 	private readonly UltMeter _ult = new();
 	private float _ultChargeSeconds;
+	private float? _ultSecondsOverride;
+	private readonly Random _ultRandom = new();
 
 	public MotionTuning RequireTuning() =>
 		Tuning ?? throw new InvalidOperationException($"{Name} needs a MotionTuning resource assigned.");
@@ -82,7 +84,8 @@ public partial class PetController : Node
 		_untilCast = t.SkillInterval * 0.3f;
 		// Run with `-- --debug-motion` to print jumps and landings.
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-motion") >= 0;
-		_ultChargeSeconds = UltSecondsOverride() ?? t.UltChargeSeconds;
+		_ultSecondsOverride = UltSecondsOverride();
+		RollUltSeconds();
 		// `-- --start-heal` starts in heal mode, to check heal visuals without waiting for a switch.
 		if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--start-heal") >= 0)
 		{
@@ -245,11 +248,32 @@ public partial class PetController : Node
 
 	private bool IsOnSurface => Locomotion is Locomotion.WallRide or Locomotion.Landing;
 
-	/// <summary>Charges while riding; when full (and AutoUlt is on) flashes briefly, then fires.</summary>
+	/// <summary>
+	/// Speeds up the ultimate: every icon a skill pushed adds <see cref="MotionTuning.UltSecondsPerPushedIcon"/>
+	/// seconds' worth of charge. Called by the composition root, so logic never references the effects.
+	/// </summary>
+	public void FeedUlt(int pushedIcons)
+	{
+		_ult.AddSeconds(pushedIcons * RequireTuning().UltSecondsPerPushedIcon, _ultChargeSeconds);
+	}
+
+	/// <summary>Draws this cycle's charge time from [UltMinSeconds, UltMaxSeconds] (or uses `--ult-seconds`).</summary>
+	private void RollUltSeconds()
+	{
+		MotionTuning t = RequireTuning();
+		_ultChargeSeconds = _ultSecondsOverride ?? UltMeter.RollSecondsToFull(t.UltMinSeconds, t.UltMaxSeconds, (float)_ultRandom.NextDouble());
+		if (_log)
+		{
+			GD.Print($"[ult] next charge in {_ultChargeSeconds:0} s");
+		}
+	}
+
+	/// <summary>Charges with time; when full (and AutoUlt is on) flashes briefly, then fires.</summary>
 	private void StepUlt(float dt)
 	{
 		bool resting = _brain!.IsResting;
-		bool charging = Locomotion == Locomotion.WallRide && !resting;
+		// Time-based: the charge fills on every tick, whatever the pet is doing.
+		const bool charging = true;
 		bool canRelease = Locomotion != Locomotion.Dragged && !resting;
 		bool wasFull = _ult.IsFull;
 		if (_ult.Step(dt, charging, canRelease, AutoUlt, _ultChargeSeconds, RequireTuning().UltWindUpSeconds))
@@ -259,6 +283,7 @@ public partial class PetController : Node
 				GD.Print($"[ult] cast mode={Mode} at={_body!.Position}");
 			}
 			UltCast?.Invoke(Mode);
+			RollUltSeconds();
 		}
 		else if (_log && !wasFull && _ult.IsFull)
 		{

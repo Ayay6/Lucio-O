@@ -176,8 +176,12 @@ state machine class).
 
 ## 5a. Ultimate charge (src/core/UltMeter.cs)
 
-- `UltMeter` (core, pure, unit tested) fills with **riding time**: only while riding a surface and not
-  resting, not while airborne, held or resting. `UltChargeSeconds` (MotionTuning, 300 s) from empty to full
+- `UltMeter` (core, pure, unit tested) fills with **time**, on every tick. Each charge takes a random time
+  between `UltMinSeconds` and `UltMaxSeconds` (MotionTuning, 120–180 s), drawn again after every release,
+  so the ultimate comes at irregular moments
+- Pushed icons speed it up: `IconPusher.IconsPushed` (one per icon a skill wave starts pushing) is wired by
+  `Main` to `PetController.FeedUlt`, which adds `UltSecondsPerPushedIcon` (2 s) worth of charge per icon.
+  Logic never references the effects; only the composition root connects them
 - When full and auto-release is on, it winds up for `UltWindUpSeconds` (1.2 s), then `PetController.UltCast`
   fires and the charge empties. A wind-up pauses while the frog is held or resting and carries on after,
   so being picked up mid-flash delays the ultimate instead of losing it

@@ -1,8 +1,8 @@
 namespace LucioO.Core;
 
 /// <summary>
-/// The ultimate's charge. It fills while the pet rides a surface (riding time, not distance) and,
-/// once full, winds up briefly (the speaker flashes) and fires. Pure state, advanced by the caller each
+/// The ultimate's charge. It fills with time, plus bonus charge from outside (pushed icons), and once
+/// full winds up briefly (the speaker flashes) and fires. Pure state, advanced by the caller each
 /// physics tick, so the timing rules are unit tested without the engine.
 /// </summary>
 public sealed class UltMeter
@@ -21,7 +21,7 @@ public sealed class UltMeter
 	/// Advances by <paramref name="dt"/> seconds. Returns true on the tick the ultimate fires; the charge
 	/// is then empty again.
 	/// </summary>
-	/// <param name="charging">Riding a surface and not resting: only then does the charge fill.</param>
+	/// <param name="charging">Whether time fills the charge this tick.</param>
 	/// <param name="canRelease">
 	/// Free to fire (not held, not resting). A wind-up pauses while this is false and carries on after,
 	/// so being picked up mid-flash delays the ultimate rather than losing it.
@@ -60,6 +60,23 @@ public sealed class UltMeter
 		}
 		return false;
 	}
+
+	/// <summary>
+	/// Adds <paramref name="seconds"/> worth of charge at the current fill rate (a full charge takes
+	/// <paramref name="secondsToFull"/>). Ignored during a wind-up: the ultimate is already on its way.
+	/// </summary>
+	public void AddSeconds(float seconds, float secondsToFull)
+	{
+		if (IsWindingUp || seconds <= 0f)
+		{
+			return;
+		}
+		Charge = secondsToFull > 0f ? System.Math.Min(1f, Charge + seconds / secondsToFull) : 1f;
+	}
+
+	/// <summary>A charge time drawn uniformly from [min, max] with <paramref name="unit"/> in [0, 1).</summary>
+	public static float RollSecondsToFull(float min, float max, float unit) =>
+		max > min ? min + (max - min) * unit : min;
 
 	/// <summary>0 while not winding up, rising to 1 at the moment of firing.</summary>
 	public float WindUpProgress(float windUpSeconds) =>

@@ -36,8 +36,11 @@ public partial class MotionTuning : Resource
 	[Export] public float JumpCastDelay { get; set; } = 0.15f;
 
 	[ExportGroup("Ultimate")]
-	/// <summary>Seconds of riding (not resting, not held, not in the air) to fill the ultimate.</summary>
-	[Export] public float UltChargeSeconds { get; set; } = 300f;
+	/// <summary>Each charge takes a random time between these (s), drawn anew after every release.</summary>
+	[Export] public float UltMinSeconds { get; set; } = 120f;
+	[Export] public float UltMaxSeconds { get; set; } = 180f;
+	/// <summary>Every icon a skill wave pushes adds this many seconds' worth of charge.</summary>
+	[Export] public float UltSecondsPerPushedIcon { get; set; } = 2f;
 	/// <summary>When full, the speaker light flashes this long (s) before the ultimate fires.</summary>
 	[Export] public float UltWindUpSeconds { get; set; } = 1.2f;
 

@@ -105,7 +105,7 @@ dotnet test tests/LucioO.Tests                   # unit tests (core)
 "$GODOT" --path . -- --debug-motion --debug-windows   # print every jump/landing and the detected windows
 "$GODOT" --path . -- --start-heal                     # start in heal mode (to check the yellow effects)
 "$GODOT" --path . -- --debug-icons                    # print the desktop icons read and every push
-"$GODOT" --path . -- --ult-seconds 20 --debug-motion  # fill the ultimate in 20 s instead of 300 and print [ult] lines
+"$GODOT" --path . -- --ult-seconds 20 --debug-motion  # fill the ultimate in 20 s instead of 120-180 and print [ult] lines
 "$GODOT" --path . -- --pack packs/sample              # use a character pack instead of the default frog (or run.cmd --pack ...)
 
 # Character pack tools (Python venv in tools/.venv; the rembg model, about 1 GB, is cached in ~/.rembg)

@@ -24,7 +24,7 @@ public class UltMeterTests
 	}
 
 	[Fact]
-	public void FillsWithRidingTimeOnly()
+	public void FillsOnlyWhileCharging()
 	{
 		var meter = new UltMeter();
 		StepFor(meter, 5f);
@@ -101,5 +101,51 @@ public class UltMeterTests
 		}
 		Assert.True(fired);
 		Assert.Equal(0f, meter.Charge);
+	}
+
+	[Fact]
+	public void BonusSecondsFillAtTheCurrentRate()
+	{
+		var meter = new UltMeter();
+		meter.AddSeconds(2.5f, ToFull);
+		Assert.Equal(0.25f, meter.Charge, 4);
+		meter.AddSeconds(100f, ToFull);
+		Assert.Equal(1f, meter.Charge);
+	}
+
+	[Fact]
+	public void BonusIsIgnoredDuringWindUp()
+	{
+		var meter = new UltMeter();
+		StepFor(meter, ToFull + 0.5f * WindUp);
+		Assert.True(meter.IsWindingUp);
+		float left = meter.WindUpLeft;
+		meter.AddSeconds(5f, ToFull);
+		Assert.Equal(left, meter.WindUpLeft);
+	}
+
+	[Fact]
+	public void BonusShortensTheWait()
+	{
+		var meter = new UltMeter();
+		meter.AddSeconds(4f, ToFull);
+		// 6 s of time + the 4 s bonus fills it; the wind-up then fires it.
+		Assert.Equal(0, StepFor(meter, 6f - 0.1f));
+		Assert.Equal(1, StepFor(meter, 0.2f + WindUp));
+	}
+
+	[Theory]
+	[InlineData(0f, 120f)]
+	[InlineData(0.5f, 150f)]
+	[InlineData(0.999f, 179.94f)]
+	public void RollIsUniformBetweenMinAndMax(float unit, float expected)
+	{
+		Assert.Equal(expected, UltMeter.RollSecondsToFull(120f, 180f, unit), 2);
+	}
+
+	[Fact]
+	public void RollWithMaxBelowMinUsesMin()
+	{
+		Assert.Equal(120f, UltMeter.RollSecondsToFull(120f, 60f, 0.7f));
 	}
 }

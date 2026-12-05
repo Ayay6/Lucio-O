@@ -17,6 +17,9 @@ namespace LucioO.Pet.Fx;
 public partial class IconPusher : Node
 {
 	[Export] public bool Enabled { get; set; } = true;
+
+	/// <summary>A skill wave started pushing icons. Argument: how many (Main feeds it to the ultimate's charge).</summary>
+	public event Action<int>? IconsPushed;
 	/// <summary>How far an icon hit near the speaker is pushed (px); icons hit at the wave's edge move half as far.</summary>
 	[Export] public float PushDistance { get; set; } = 120f;
 	/// <summary>Speed (green) waves push this many times farther than heal (yellow) waves.</summary>
@@ -147,6 +150,7 @@ public partial class IconPusher : Node
 				continue;
 			}
 			_pushes.Add(new Push { Index = icon.Index, From = icon.Position, To = icon.Position + shift });
+			IconsPushed?.Invoke(1);
 			if (_log)
 			{
 				GD.Print($"[icons] push #{icon.Index} at {icon.Bounds.GetCenter()} by {shift}");

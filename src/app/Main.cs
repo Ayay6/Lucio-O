@@ -39,6 +39,7 @@ public partial class Main : Node2D
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect);
+		_iconPusher.IconsPushed += _pet.FeedUlt;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -56,6 +57,7 @@ public partial class Main : Node2D
 
 	public override void _ExitTree()
 	{
+		_iconPusher.IconsPushed -= _pet.FeedUlt;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;
