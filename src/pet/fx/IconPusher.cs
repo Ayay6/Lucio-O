@@ -38,6 +38,10 @@ public partial class IconPusher : Node
 	[Export] public float FallbackSlideStepsPerSecond { get; set; } = 60f;
 	/// <summary>Wave reach in body radii at which pushes are weakest; matches FxLayer's largest reach.</summary>
 	[Export] public float FalloffReach { get; set; } = 3.8f;
+	/// <summary>How far the ultimate's sound barrier pushes every icon it reaches (px), straight away from its origin.</summary>
+	[Export] public float UltPushDistance { get; set; } = 360f;
+	/// <summary>The barrier's slide is slower than a skill's, so the shove reads as heavier.</summary>
+	[Export] public float UltSlideDuration { get; set; } = 0.45f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -69,6 +73,10 @@ public partial class IconPusher : Node
 	private float _bodyRadius;
 	/// <summary>A cast's icons were read and its waves may still hit some.</summary>
 	private bool _sweeping;
+	/// <summary>Same for the ultimate's ring; while it runs, skill casts do not push.</summary>
+	private bool _barrierSweeping;
+	/// <summary>What the pending read is for: the ultimate's ring, or a skill's waves.</summary>
+	private bool _readForBarrier;
 	private bool _log;
 	/// <summary>
 	/// Set only once this run's desktop layout is safely on disk. Until then nothing is pushed, and if the
@@ -99,6 +107,7 @@ public partial class IconPusher : Node
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
 		_snapshotSaved = SaveSnapshot(_desktop);
 		pet.SkillCast += OnSkillCast;
+		pet.UltCast += OnUltCast;
 		if (_log)
 		{
 			bool read = _desktop.CollectVisible(_icons);
@@ -117,6 +126,7 @@ public partial class IconPusher : Node
 		if (_pet is not null)
 		{
 			_pet.SkillCast -= OnSkillCast;
+			_pet.UltCast -= OnUltCast;
 		}
 		_read?.Wait(500);
 		if (_slides is not null)
@@ -142,7 +152,11 @@ public partial class IconPusher : Node
 		{
 			TakeRead();
 		}
-		if (_sweeping)
+		if (_barrierSweeping)
+		{
+			SweepBarrier();
+		}
+		else if (_sweeping)
 		{
 			Sweep();
 		}
@@ -163,6 +177,7 @@ public partial class IconPusher : Node
 		_slides?.CancelAll();
 		_sliding.Clear();
 		_sweeping = false;
+		_barrierSweeping = false;
 		_dropRead = _read is not null;
 		return _desktop.Restore(snapshot);
 	}
@@ -186,6 +201,7 @@ public partial class IconPusher : Node
 		}
 		_sliding.Clear();
 		_sweeping = false;
+		_barrierSweeping = false;
 		_dropRead = _read is not null;
 		if (_pushedTo.Count == 0)
 		{
@@ -212,17 +228,40 @@ public partial class IconPusher : Node
 
 	private void OnSkillCast(PetMode mode)
 	{
+		if (_barrierSweeping)
+		{
+			// The ring owns the icon list until it has crossed the screen.
+			return;
+		}
 		_sweeping = false;
-		if (!Enabled || !_snapshotSaved || _desktop is null || _reader is null || _read is not null || !_desktop.CanMove)
+		RequestRead(forBarrier: false);
+	}
+
+	private void OnUltCast(PetMode mode)
+	{
+		_sweeping = false;
+		RequestRead(forBarrier: true);
+	}
+
+	/// <summary>Starts reading the icons on the worker; a read already under way is reused (the ultimate wins).</summary>
+	private void RequestRead(bool forBarrier)
+	{
+		if (!Enabled || !_snapshotSaved || _desktop is null || _reader is null || !_desktop.CanMove)
 		{
 			return;
 		}
+		if (_read is not null)
+		{
+			_readForBarrier |= forBarrier;
+			return;
+		}
+		_readForBarrier = forBarrier;
 		DesktopIcons reader = _reader;
 		List<DesktopIcon> into = _readIcons;
 		_read = Task.Run(() => reader.CollectVisible(into));
 	}
 
-	/// <summary>Takes over a finished worker read and starts sweeping its icons.</summary>
+	/// <summary>Takes over a finished worker read and starts the skill sweep or the barrier with it.</summary>
 	private void TakeRead()
 	{
 		bool ok = _read!.Status == TaskStatus.RanToCompletion && _read.Result && !_dropRead;
@@ -230,7 +269,7 @@ public partial class IconPusher : Node
 		_dropRead = false;
 		// Swap lists: the worker fills one while the sweep reads the other.
 		(_castIcons, _readIcons) = (_readIcons, _castIcons);
-		if (!ok || !Enabled)
+		if (!ok || !Enabled || (_barrierSweeping && !_readForBarrier))
 		{
 			return;
 		}
@@ -249,7 +288,52 @@ public partial class IconPusher : Node
 		{
 			_hit.Add(false);
 		}
-		_sweeping = _icons.Count > 0;
+		bool any = _icons.Count > 0;
+		if (_readForBarrier)
+		{
+			_sweeping = false;
+			_barrierSweeping = any;
+			if (_log)
+			{
+				GD.Print($"[icons] ultimate: {_icons.Count} icons in reach");
+			}
+		}
+		else
+		{
+			_sweeping = any;
+		}
+	}
+
+	/// <summary>Pushes every icon the ultimate's ring has reached, straight away from where it started.</summary>
+	private void SweepBarrier()
+	{
+		if (_fx is null || !_fx.TryGetBarrier(out Vector2 localOrigin, out float radius))
+		{
+			_barrierSweeping = false;
+			return;
+		}
+		Vector2 origin = localOrigin + _screen.Position;
+		for (int i = 0; i < _icons.Count; i++)
+		{
+			DesktopIcon icon = _icons[i];
+			if (_hit[i] || !SoundBarrier.Reaches(origin, radius, icon.Bounds))
+			{
+				continue;
+			}
+			_hit[i] = true;
+			Vector2 shift = SoundBarrier.Shift(origin, icon.Bounds, UltPushDistance, _screen);
+			// A skill slide still running for this icon is replaced by the barrier's (the animator takes over).
+			if (shift.LengthSquared() < 1f
+				|| !_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, UltSlideDuration))
+			{
+				continue;
+			}
+			_sliding[icon.Index] = icon.Position + shift;
+			if (_log)
+			{
+				GD.Print($"[icons] barrier push #{icon.Index} at {icon.Bounds.GetCenter()} by {shift}");
+			}
+		}
 	}
 
 	/// <summary>Writes this start's desktop layout to the user data folder. Runs once, before any push.</summary>
