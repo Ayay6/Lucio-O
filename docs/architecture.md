@@ -209,3 +209,7 @@ state machine class).
 - The window never takes focus (`no_focus`), and once a second it restores its rectangle if a fullscreen
   game's resolution switch changed it
 - Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later
+- One pet per user session (`SingleInstance`, a named mutex `Local\LucioO.SingleInstance`): `Main._EnterTree`
+  checks it before any child's `_Ready`, and a second launch disables its nodes and quits at once, so it
+  never reads or pushes icons. Two pets would push the same icons and double the cost of the
+  full-screen transparent window. Windows frees the mutex when the process ends, even after a crash
