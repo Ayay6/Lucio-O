@@ -195,6 +195,14 @@ state machine class).
   icons back
 - Does nothing when "Auto arrange icons" is on (explorer would rearrange them at once); with "Align icons
   to grid" they may snap to the grid
+- **Startup snapshot**: before anything is pushed, `IconPusher` reads the whole desktop layout through
+  the shell view (`DesktopIcons.TryReadLayout`: every icon's parsing name, display name and view
+  position; covered icons too) and `IconSnapshotStore` (`src/core/IconSnapshot.cs`, unit tested) writes
+  it to `%APPDATA%\Godot\app_userdata\Lucio-O\icon-snapshots\icons-YYYYMMDD-HHmmss.json`. Icons are
+  keyed by parsing name (full path or `::{GUID}`), never by list index, which changes on every refresh.
+  If the layout can't be read or saved, **nothing is pushed for the whole run**. One snapshot per start;
+  the first of each day is kept for good (the restore default, taken before the pet touched that day's
+  desktop), later ones are deleted after `SnapshotKeepDays` (14)
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - `-- --debug-icons` prints the icons read and every push
 
