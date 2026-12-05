@@ -218,6 +218,19 @@ state machine class).
   icons back
 - Does nothing when "Auto arrange icons" is on (explorer would rearrange them at once); with "Align icons
   to grid" they may snap to the grid
+- **Startup snapshot**: before anything is pushed, `IconPusher` reads the whole desktop layout through
+  the shell view (`DesktopIcons.TryReadLayout`: every icon's parsing name, display name and view
+  position; covered icons too) and `IconSnapshotStore` (`src/core/IconSnapshot.cs`, unit tested) writes
+  it to `%APPDATA%\Godot\app_userdata\Lucio-O\icon-snapshots\icons-YYYYMMDD-HHmmss.json`. Icons are
+  keyed by parsing name (full path or `::{GUID}`), never by list index, which changes on every refresh.
+  If the layout can't be read or saved, **nothing is pushed for the whole run**. One snapshot per start;
+  the first of each day is kept for good (the restore default, taken before the pet touched that day's
+  desktop), later ones are deleted after `SnapshotKeepDays` (14)
+- **Restore**: the menu's "Restore desktop icons" lists each day's first snapshot (newest first, at most
+  `MaxRestoreChoices`). After a native confirm dialog, `DesktopIcons.Restore` matches icons by parsing
+  name (`IconSnapshot.PlanRestore`) and places them all in one `SelectAndPositionItems` call, so explorer
+  keeps the layout after a refresh. Icons created since the snapshot are not moved; pushes still sliding
+  are dropped first. A native message reports how many were placed and how many no longer exist
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - `-- --debug-icons` prints the icons read and every push
 
@@ -231,15 +244,24 @@ state machine class).
   slip off the small region and lose the release
 - The window never takes focus (`no_focus`), and once a second it restores its rectangle if a fullscreen
   game's resolution switch changed it
-- Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later
+- Phase 1 supports the primary monitor only; multiple monitors, resolution changes and taskbar moves come later.
+  On a multi-monitor desktop the pet, its walls, the windows it rides and the icons it pushes are all limited
+  to the primary monitor's usable area: windows mostly on other monitors are ignored, and icons on other
+  monitors are never pushed
+- Coordinates: Godot's screen origin is the top-left of all monitors together, Win32's is the primary
+  monitor's top-left. `NativeOffset` (the primary monitor's position in Godot coordinates) converts
+  between them through `ScreenSpace` (core); `DesktopIcons` and `WindowTracker` convert every Win32
+  position they read or write, so the rest of the code only sees Godot coordinates. The Win32 values used
+  (DWM frame bounds, icon positions, the icon view's origin read in a per-monitor-DPI scope) are physical
+  pixels, which equal Godot's pixels on the primary monitor
 
 ## 7. Tray icon and menu (src/ui/PetMenu.cs)
 
 - `StatusIndicator` puts a small frog in the notification area. The icon is drawn pixel by pixel at
   startup (`FrogIcon`, FrogView's palette), so there is no icon file
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
-  pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit". It only reports choices; `Main`
-  wires them up
+  pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
+  submenu (5c). It only reports choices; `Main` wires them up
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses

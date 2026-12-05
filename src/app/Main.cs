@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Godot;
+using LucioO.Core;
 using LucioO.Pet.Fx;
 using LucioO.Pet.Input;
 using LucioO.Pet.Logic;
@@ -38,7 +40,7 @@ public partial class Main : Node2D
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
-		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect);
+		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
@@ -51,8 +53,10 @@ public partial class Main : Node2D
 		_menu.HiddenChanged += OnHiddenChanged;
 		_menu.AutoUltChanged += OnAutoUltChanged;
 		_menu.QuitRequested += OnQuitRequested;
+		_menu.Opening += OnMenuOpening;
+		_menu.RestoreRequested += OnRestoreRequested;
 		_windows.WindowsChanged += _pet.UpdateObstacles;
-		_windows.Begin(_window.ScreenRect);
+		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
 
 	public override void _ExitTree()
@@ -68,6 +72,8 @@ public partial class Main : Node2D
 		_menu.HiddenChanged -= OnHiddenChanged;
 		_menu.AutoUltChanged -= OnAutoUltChanged;
 		_menu.QuitRequested -= OnQuitRequested;
+		_menu.Opening -= OnMenuOpening;
+		_menu.RestoreRequested -= OnRestoreRequested;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 	}
 
@@ -95,6 +101,39 @@ public partial class Main : Node2D
 	}
 
 	private void OnQuitRequested() => GetTree().Quit();
+
+	/// <summary>Offers each day's first snapshot: the one taken before the pet touched that day's desktop.</summary>
+	private void OnMenuOpening()
+	{
+		var names = new List<string>();
+		if (Directory.Exists(IconPusher.SnapshotDirectory))
+		{
+			foreach (string file in Directory.EnumerateFiles(IconPusher.SnapshotDirectory))
+			{
+				names.Add(Path.GetFileName(file));
+			}
+		}
+		_menu.SetSnapshots(IconSnapshotStore.DailyFirsts(names));
+	}
+
+	private void OnRestoreRequested(string fileName)
+	{
+		IconSnapshot snapshot;
+		try
+		{
+			snapshot = IconSnapshot.FromJson(File.ReadAllText(Path.Combine(IconPusher.SnapshotDirectory, fileName)));
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+		{
+			PetMenu.ShowMessage($"Could not read the snapshot: {e.Message}");
+			return;
+		}
+
+		(int Placed, int Missing)? result = _iconPusher.Restore(snapshot);
+		PetMenu.ShowMessage(result is { } r
+			? $"Put {r.Placed} icons back." + (r.Missing > 0 ? $" {r.Missing} icons from the snapshot are no longer on the desktop." : "")
+			: "Could not reach the desktop. Is Explorer running?");
+	}
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
 
