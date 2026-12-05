@@ -57,7 +57,7 @@ public partial class IconPusher : Node
 	/// </summary>
 	private bool _snapshotSaved;
 
-	public void Bind(PetController pet, FxLayer fx, float bodyRadius, Rect2I screenRect)
+	public void Bind(PetController pet, FxLayer fx, float bodyRadius, Rect2I screenRect, Vector2I nativeOffset)
 	{
 		if (!OperatingSystem.IsWindows())
 		{
@@ -67,14 +67,20 @@ public partial class IconPusher : Node
 		_fx = fx;
 		_bodyRadius = bodyRadius;
 		_screen = new Rect2(screenRect.Position, screenRect.Size);
-		_desktop = new DesktopIcons((IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle));
+		_desktop = new DesktopIcons((IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle), nativeOffset);
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
 		_snapshotSaved = SaveSnapshot(_desktop);
 		pet.SkillCast += OnSkillCast;
 		if (_log)
 		{
 			bool read = _desktop.CollectVisible(_icons);
-			GD.Print($"[icons] desktop read={read} visible={_icons.Count} canMove={_desktop.CanMove}");
+			int all = _icons.Count;
+			_icons.RemoveAll(icon => !_screen.HasPoint(icon.Bounds.GetCenter()));
+			GD.Print($"[icons] desktop read={read} visible={all} onPrimary={_icons.Count} canMove={_desktop.CanMove} screen={_screen} nativeOffset={nativeOffset}");
+			foreach (DesktopIcon icon in _icons)
+			{
+				GD.Print($"[icons]   #{icon.Index} bounds={icon.Bounds}");
+			}
 		}
 	}
 
@@ -106,6 +112,9 @@ public partial class IconPusher : Node
 			_sweeping = false;
 			return;
 		}
+		// Phase 1 is primary-monitor only: icons on other monitors are never pushed (the clamp below
+		// would otherwise pull them onto the primary one).
+		_icons.RemoveAll(icon => !_screen.HasPoint(icon.Bounds.GetCenter()));
 		_hit.Clear();
 		for (int i = 0; i < _icons.Count; i++)
 		{
