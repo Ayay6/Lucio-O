@@ -254,6 +254,10 @@ state machine class).
   position they read or write, so the rest of the code only sees Godot coordinates. The Win32 values used
   (DWM frame bounds, icon positions, the icon view's origin read in a per-monitor-DPI scope) are physical
   pixels, which equal Godot's pixels on the primary monitor
+- One pet per user session (`SingleInstance`, a named mutex `Local\LucioO.SingleInstance`): `Main._EnterTree`
+  checks it before any child's `_Ready`, and a second launch disables its nodes and quits at once, so it
+  never reads or pushes icons. Two pets would push the same icons and double the cost of the
+  full-screen transparent window. Windows frees the mutex when the process ends, even after a crash
 
 ## 7. Tray icon and menu (src/ui/PetMenu.cs)
 
