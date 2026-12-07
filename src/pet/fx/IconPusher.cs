@@ -64,9 +64,9 @@ public partial class IconPusher : Node
 	/// <summary>A shielded icon farther than this (px) from its spot counts as moved and is put back.</summary>
 	[Export] public float ShieldTolerance { get; set; } = 3f;
 	/// <summary>Shield look: a faint halo. Fill inside the bubble, its thin rim, and the soft glow around the rim (alpha 0-1).</summary>
-	[Export] public float ShieldFillAlpha { get; set; } = 0.06f;
-	[Export] public float ShieldRingAlpha { get; set; } = 0.3f;
-	[Export] public float ShieldGlowAlpha { get; set; } = 0.1f;
+	[Export] public float ShieldFillAlpha { get; set; } = 0.03f;
+	[Export] public float ShieldRingAlpha { get; set; } = 0.22f;
+	[Export] public float ShieldGlowAlpha { get; set; } = 0.06f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
