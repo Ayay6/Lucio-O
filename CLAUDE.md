@@ -47,7 +47,7 @@ Read both before implementing a step; when the architecture changes, update them
 - No afterimages or speed lines (the user finds them dizzying).
 - Each spray pushes the visible desktop icons inside the fan away, and they stay in their new
   position while the pet runs (user request: no snapping back). On Quit from the menu, the icons the
-  pet pushed that run go back to where they started, unless the user moved them since; the
+  pet pushed that run go back to where they started, even if they moved again since; the
   "Restore icons on quit" menu item (default on) turns this off (architecture 5c).
 - Before the first push of a run, the whole desktop layout is saved as a snapshot; no snapshot, no
   pushing for that run (see architecture 5c). The tray / right-click menu restores any day's first

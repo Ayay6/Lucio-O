@@ -14,21 +14,11 @@ public class PushUndoTests
 		new(@"C:\Desk\c.txt", "c", 200, 10),
 	});
 
-	private static Dictionary<string, IconPlacement> Pushed(params IconPlacement[] icons)
-	{
-		var map = new Dictionary<string, IconPlacement>();
-		foreach (IconPlacement icon in icons)
-		{
-			map[icon.Id] = icon;
-		}
-		return map;
-	}
-
 	[Fact]
 	public void PutsBackAnIconThePetPushed()
 	{
 		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 300, 10), new(@"C:\Desk\b.txt", "b", 100, 10) };
-		var plan = PushUndo.Plan(Startup, current, Pushed(new IconPlacement(@"C:\Desk\a.txt", "a", 300, 10)), tolerance: 2);
+		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\a.txt" });
 
 		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\a.txt", "a", 10, 10) }, plan);
 	}
@@ -38,34 +28,24 @@ public class PushUndoTests
 	{
 		// b was moved by the user only: not the pet's doing, so it stays.
 		var current = new List<IconPlacement> { new(@"C:\Desk\b.txt", "b", 500, 500) };
-		Assert.Empty(PushUndo.Plan(Startup, current, Pushed(), tolerance: 2));
+		Assert.Empty(PushUndo.Plan(Startup, current, Array.Empty<string>()));
 	}
 
 	[Fact]
-	public void LeavesAPushedIconTheUserMovedAfterwards()
+	public void PutsBackAPushedIconThatMovedAgainAfterThePush()
 	{
+		// Explorer re-flows icons that pile up at the screen edge, so a pushed icon is often not where the pet left it.
 		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 600, 400) };
-		var plan = PushUndo.Plan(Startup, current, Pushed(new IconPlacement(@"C:\Desk\a.txt", "a", 300, 10)), tolerance: 2);
+		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\a.txt" });
 
-		Assert.Empty(plan);
-	}
-
-	[Fact]
-	public void AllowsExplorersSmallNudge()
-	{
-		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 302, 9) };
-		var plan = PushUndo.Plan(Startup, current, Pushed(new IconPlacement(@"C:\Desk\a.txt", "a", 300, 10)), tolerance: 2);
-
-		Assert.Single(plan);
+		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\a.txt", "a", 10, 10) }, plan);
 	}
 
 	[Fact]
 	public void LeavesIconsAddedSinceStartup()
 	{
 		var current = new List<IconPlacement> { new(@"C:\Desk\new.txt", "new", 300, 10) };
-		var plan = PushUndo.Plan(Startup, current, Pushed(new IconPlacement(@"C:\Desk\new.txt", "new", 300, 10)), tolerance: 2);
-
-		Assert.Empty(plan);
+		Assert.Empty(PushUndo.Plan(Startup, current, new[] { @"C:\Desk\new.txt" }));
 	}
 
 	[Fact]
@@ -76,9 +56,7 @@ public class PushUndoTests
 			new(@"C:\Desk\b.txt", "b", 100, 10),
 			new(@"c:\desk\C.TXT", "c", 250, 60),
 		};
-		var plan = PushUndo.Plan(Startup, current, Pushed(
-			new IconPlacement(@"C:\Desk\b.txt", "b", 100, 10),
-			new IconPlacement(@"C:\Desk\c.txt", "c", 250, 60)), tolerance: 2);
+		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\b.txt", @"C:\Desk\c.txt" });
 
 		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\c.txt", "c", 200, 10) }, plan);
 	}

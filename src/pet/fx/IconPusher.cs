@@ -40,8 +40,6 @@ public partial class IconPusher : Node
 	[Export] public float FalloffReach { get; set; } = 3.8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
-	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
-	[Export] public int UndoTolerance { get; set; } = 2;
 
 	/// <summary>Folder (under the Godot user data dir) that holds the startup layout snapshots.</summary>
 	public const string SnapshotFolder = "icon-snapshots";
@@ -168,8 +166,8 @@ public partial class IconPusher : Node
 	}
 
 	/// <summary>
-	/// Puts back the icons the pet pushed this run, to where this run's startup snapshot has them, unless
-	/// the user has moved them since (see <see cref="PushUndo"/>). Pushes still sliding are finished first so
+	/// Puts back the icons the pet pushed this run, to where this run's startup snapshot has them, even
+	/// if they moved again since (see <see cref="PushUndo"/>). Pushes still sliding are finished first so
 	/// they count too. Returns how many icons were put back, or null if the desktop could not be read.
 	/// </summary>
 	public int? UndoPushes()
@@ -196,7 +194,7 @@ public partial class IconPusher : Node
 		{
 			return null;
 		}
-		List<IconPlacement> plan = PushUndo.Plan(_startup, current, _pushedTo, UndoTolerance);
+		List<IconPlacement> plan = PushUndo.Plan(_startup, current, _pushedTo.Keys);
 		if (plan.Count == 0)
 		{
 			return 0;
