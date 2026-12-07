@@ -52,6 +52,11 @@ public partial class IconPusher : Node
 	[Export] public float UltPushDistance { get; set; } = 360f;
 	/// <summary>The barrier's slide is slower than a skill's, so the shove reads as heavier.</summary>
 	[Export] public float UltSlideDuration { get; set; } = 0.45f;
+	/// <summary>
+	/// The ultimate pushes only this many icons, the nearest to the pet (0 = all). Every push is a re-layout
+	/// for explorer; all 38 icons at once kept it busy for 15 s and stalled the pet for 2.
+	/// </summary>
+	[Export] public int UltMaxIcons { get; set; } = 12;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -65,6 +70,8 @@ public partial class IconPusher : Node
 
 	private readonly List<DesktopIcon> _icons = new();
 	private readonly List<bool> _hit = new();
+	/// <summary>The icons' bounds for picking the ultimate's nearest ones; kept so the pick does not allocate a list.</summary>
+	private readonly List<Rect2> _barrierBounds = new();
 	/// <summary>Icons sliding right now, by list index, and where each one lands.</summary>
 	private readonly Dictionary<int, Vector2> _sliding = new();
 	private PetController? _pet;
@@ -303,9 +310,18 @@ public partial class IconPusher : Node
 		{
 			_sweeping = false;
 			_barrierSweeping = any;
+			if (any && _fx is not null && _fx.TryGetBarrier(out Vector2 localOrigin, out _))
+			{
+				_barrierBounds.Clear();
+				foreach (DesktopIcon icon in _icons)
+				{
+					_barrierBounds.Add(icon.Bounds);
+				}
+				SoundBarrier.SkipAllButNearest(localOrigin + _screen.Position, _barrierBounds, UltMaxIcons, _hit);
+			}
 			if (_log)
 			{
-				GD.Print($"[icons] ultimate: {_icons.Count} icons in reach");
+				GD.Print($"[icons] ultimate: {_icons.Count} icons on screen, pushing up to {UltMaxIcons}");
 			}
 		}
 		else

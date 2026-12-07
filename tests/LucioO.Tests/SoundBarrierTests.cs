@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 using LucioO.Core;
 using Xunit;
@@ -53,5 +54,45 @@ public class SoundBarrierTests
 		var icon = new Rect2(460, 260, 80, 80);
 		Vector2 shift = SoundBarrier.Shift(new Vector2(500, 300), icon, 100f, Screen);
 		Assert.Equal(new Vector2(0, -100), shift);
+	}
+
+	[Fact]
+	public void SkipAllButNearestKeepsTheIconsTheRingReachesFirst()
+	{
+		var bounds = new List<Rect2>
+		{
+			new(500, 0, 10, 10),
+			new(20, 0, 10, 10),
+			new(300, 0, 10, 10),
+			new(100, 0, 10, 10),
+		};
+		var skip = new List<bool> { false, false, false, false };
+
+		SoundBarrier.SkipAllButNearest(Vector2.Zero, bounds, 2, skip);
+
+		Assert.Equal(new[] { true, false, true, false }, skip);
+	}
+
+	[Fact]
+	public void SkipAllButNearestKeepsEverythingWhenTheCapIsOffOrNotReached()
+	{
+		var bounds = new List<Rect2> { new(500, 0, 10, 10), new(20, 0, 10, 10) };
+		var skip = new List<bool> { false, false };
+
+		SoundBarrier.SkipAllButNearest(Vector2.Zero, bounds, 0, skip);
+		SoundBarrier.SkipAllButNearest(Vector2.Zero, bounds, 2, skip);
+
+		Assert.Equal(new[] { false, false }, skip);
+	}
+
+	[Fact]
+	public void SkipAllButNearestNeverClearsAnEarlierSkip()
+	{
+		var bounds = new List<Rect2> { new(20, 0, 10, 10), new(500, 0, 10, 10), new(900, 0, 10, 10) };
+		var skip = new List<bool> { true, false, false };
+
+		SoundBarrier.SkipAllButNearest(Vector2.Zero, bounds, 2, skip);
+
+		Assert.Equal(new[] { true, false, true }, skip);
 	}
 }

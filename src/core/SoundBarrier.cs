@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace LucioO.Core;
@@ -35,5 +37,31 @@ public static class SoundBarrier
 		Vector2 direction = away.LengthSquared() > 1e-6f ? away.Normalized() : Vector2.Up;
 		Vector2 target = (bounds.Position + direction * distance).Clamp(area.Position, area.End - bounds.Size);
 		return target - bounds.Position;
+	}
+
+	/// <summary>
+	/// Marks in <paramref name="skip"/> every icon except the <paramref name="keep"/> the ring reaches first
+	/// (nearest edge to <paramref name="origin"/>; ties keep list order). Pushing every icon on the desktop at
+	/// once made explorer re-lay them out for seconds and stalled the pet. Entries already true stay true;
+	/// <paramref name="keep"/> of zero or less keeps everything.
+	/// </summary>
+	public static void SkipAllButNearest(Vector2 origin, IReadOnlyList<Rect2> bounds, int keep, IList<bool> skip)
+	{
+		if (keep <= 0 || bounds.Count <= keep)
+		{
+			return;
+		}
+		var order = new int[bounds.Count];
+		var distance = new float[bounds.Count];
+		for (int i = 0; i < bounds.Count; i++)
+		{
+			order[i] = i;
+			distance[i] = origin.Clamp(bounds[i].Position, bounds[i].End).DistanceSquaredTo(origin);
+		}
+		Array.Sort(order, (a, b) => distance[a] != distance[b] ? distance[a].CompareTo(distance[b]) : a.CompareTo(b));
+		for (int rank = keep; rank < order.Length; rank++)
+		{
+			skip[order[rank]] = true;
+		}
 	}
 }
