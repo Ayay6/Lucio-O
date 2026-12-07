@@ -190,8 +190,8 @@ state machine class).
   halo as it fills, a slow breathing glow when full, a flash that speeds up during the wind-up. The
   "Ultimate light" export group tunes it. The light and halo use the mode accent, so the look stays the
   frog's own
-- `UltCast` releases the sound barrier: a full green ring over the whole screen (5b) that pushes every
-  icon it reaches (5c)
+- `UltCast` releases the sound barrier: a full green ring over the whole screen (5b) that pushes the
+  `UltMaxIcons` (12) icons nearest the pet as it reaches them (5c)
 - `-- --ult-seconds N` fills it in N seconds to try it quickly; `-- --debug-motion` prints `[ult]` lines
 
 ## 5b. Effects layer (src/pet/fx/FxLayer.cs)
@@ -218,7 +218,9 @@ state machine class).
   every frame against the real waves from `FxLayer.TryGetWaveFront` (the waves follow the speaker and
   sweep an area), so they match what is on screen. Distance is `PushDistance`, less farther away; green
   speed waves push twice as far (`SpeedPushMultiplier`). Icons **stay in their new position**
-- On `UltCast` the same icon read is done once, then every frame each icon the barrier ring touches
+- On `UltCast` the same icon read is done once and only the `UltMaxIcons` (12, 0 = all) icons nearest the
+  ring's origin are kept (`SoundBarrier.SkipAllButNearest`, core): pushing all 38 icons of a live test at
+  once kept explorer busy for about 15 s and stalled the pet for 2. Then every frame each kept icon the ring touches
   (`SoundBarrier.Reaches`, core) is pushed `UltPushDistance` (360 px) straight away from the ring's origin,
   slower (`UltSlideDuration`) than a skill push, clamped so the whole icon stays on the primary monitor's
   usable area (`SoundBarrier.Shift`). While the ring runs, skill casts do not push, and a skill push
@@ -271,7 +273,7 @@ state machine class).
   - quitting mid-slide places the sliding icons at their targets
   - explorer repaints the desktop for every step, so all steps together are capped by
     `MaxSlideMessagesPerSecond` (1000): a few icons still slide at 120 steps/s, a push of 38 icons
-    (the ultimate) gets about 26 steps/s per icon (`IconSlide.RoundSeconds`, core)
+    gets about 26 steps/s per icon (`IconSlide.RoundSeconds`, core)
   - landing is also spread out: at most `MaxPlacementsPerFrame` (4) finished slides are placed through
     the shell view per frame, since each placement is several synchronous calls into explorer
 - `-- --debug-icons` prints the icons read and every push
