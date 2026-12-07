@@ -48,4 +48,25 @@ public class IconSlideTests
 	{
 		Assert.Equal(expected, IconSlide.StepRate(refresh, max, fallback));
 	}
+
+	[Fact]
+	public void RoundSecondsKeepsTheStepRateForAFewIcons()
+	{
+		Assert.Equal(1f / 120f, IconSlide.RoundSeconds(120f, 5, 1000f), 6);
+	}
+
+	[Fact]
+	public void RoundSecondsStretchesSoManyIconsStayWithinTheMessageBudget()
+	{
+		// 38 icons at 1000 messages/s: one round every 38 ms (about 26 steps per icon per second).
+		Assert.Equal(0.038f, IconSlide.RoundSeconds(120f, 38, 1000f), 6);
+	}
+
+	[Theory]
+	[InlineData(0, 1000f)]
+	[InlineData(38, 0f)]
+	public void RoundSecondsWithoutABudgetOrIconsIsJustTheStep(int icons, float budget)
+	{
+		Assert.Equal(1f / 60f, IconSlide.RoundSeconds(60f, icons, budget), 6);
+	}
 }

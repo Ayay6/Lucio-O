@@ -263,6 +263,11 @@ state machine class).
     timing). The thread only sends `LVM_SETITEMPOSITION`; the final `Place` (COM, bound to the main
     thread) happens in `IconPusher` when the animator reports the slide finished
   - quitting mid-slide places the sliding icons at their targets
+  - explorer repaints the desktop for every step, so all steps together are capped by
+    `MaxSlideMessagesPerSecond` (1000): a few icons still slide at 120 steps/s, a push of 38 icons
+    (the ultimate) gets about 26 steps/s per icon (`IconSlide.RoundSeconds`, core)
+  - landing is also spread out: at most `MaxPlacementsPerFrame` (4) finished slides are placed through
+    the shell view per frame, since each placement is several synchronous calls into explorer
 - `-- --debug-icons` prints the icons read and every push
 
 ## 6. Platform layer (src/platform/DesktopWindow.cs)

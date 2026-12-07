@@ -36,4 +36,21 @@ public static class IconSlide
 		float rate = refreshHz > 0f ? refreshHz : fallbackHz;
 		return Math.Max(1f, Math.Min(rate, maxHz));
 	}
+
+	/// <summary>
+	/// Seconds between two rounds of slide steps (one step per sliding icon per round). Normally
+	/// 1 / <paramref name="stepsPerSecond"/>, but never so short that the round's messages would exceed
+	/// <paramref name="maxMessagesPerSecond"/> in total: every step makes explorer repaint the desktop, so
+	/// with many icons sliding at once (the ultimate pushes all of them) each icon moves in coarser steps
+	/// instead of flooding explorer.
+	/// </summary>
+	public static float RoundSeconds(float stepsPerSecond, int slidingIcons, float maxMessagesPerSecond)
+	{
+		float step = 1f / Math.Max(1f, stepsPerSecond);
+		if (slidingIcons <= 0 || maxMessagesPerSecond <= 0f)
+		{
+			return step;
+		}
+		return Math.Max(step, slidingIcons / maxMessagesPerSecond);
+	}
 }
