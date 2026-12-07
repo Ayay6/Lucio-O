@@ -30,14 +30,18 @@ public sealed class IconSlideAnimator : IDisposable
 	private readonly List<Slide> _active = new();
 	private readonly AutoResetEvent _wake = new(false);
 	private readonly Thread _thread;
-	private readonly long _stepTicks;
+	private readonly float _stepsPerSecond;
+	private readonly float _maxMessagesPerSecond;
 	private volatile bool _stop;
 	/// <summary>Bumped by <see cref="CancelAll"/>; slides started before the bump are dropped.</summary>
 	private volatile int _generation;
 
-	public IconSlideAnimator(float stepsPerSecond)
+	/// <param name="stepsPerSecond">Steps per second for each sliding icon when few are sliding.</param>
+	/// <param name="maxMessagesPerSecond">Cap on all steps together (see <see cref="IconSlide.RoundSeconds"/>).</param>
+	public IconSlideAnimator(float stepsPerSecond, float maxMessagesPerSecond)
 	{
-		_stepTicks = Math.Max(1L, (long)(Stopwatch.Frequency / stepsPerSecond));
+		_stepsPerSecond = stepsPerSecond;
+		_maxMessagesPerSecond = maxMessagesPerSecond;
 		_thread = new Thread(Run) { IsBackground = true, Name = "LucioO icon slides" };
 		_thread.Start();
 	}
@@ -102,6 +106,7 @@ public sealed class IconSlideAnimator : IDisposable
 			}
 
 			long now = Stopwatch.GetTimestamp();
+			int sent = _active.Count;
 			for (int i = _active.Count - 1; i >= 0; i--)
 			{
 				Slide slide = _active[i];
@@ -118,7 +123,8 @@ public sealed class IconSlideAnimator : IDisposable
 			}
 
 			// Wait out the rest of this step; a new slide wakes the thread early.
-			long remaining = _stepTicks - (Stopwatch.GetTimestamp() - now);
+			long roundTicks = (long)(IconSlide.RoundSeconds(_stepsPerSecond, sent, _maxMessagesPerSecond) * Stopwatch.Frequency);
+			long remaining = roundTicks - (Stopwatch.GetTimestamp() - now);
 			if (remaining > 0)
 			{
 				_wake.WaitOne(TimeSpan.FromTicks(remaining * TimeSpan.TicksPerSecond / Stopwatch.Frequency));
