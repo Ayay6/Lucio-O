@@ -36,6 +36,16 @@ public partial class IconPusher : Node
 	[Export] public float MaxSlideStepsPerSecond { get; set; } = 120f;
 	/// <summary>Slide steps per second when the monitor's refresh rate can't be read.</summary>
 	[Export] public float FallbackSlideStepsPerSecond { get; set; } = 60f;
+	/// <summary>
+	/// Cap on slide steps per second for all sliding icons together: each step makes explorer repaint the
+	/// desktop, so a push of many icons at once moves each in coarser steps rather than swamping explorer.
+	/// </summary>
+	[Export] public float MaxSlideMessagesPerSecond { get; set; } = 1000f;
+	/// <summary>
+	/// At most this many finished slides are placed through the shell view per frame. Each placement is a
+	/// few synchronous calls into explorer; when many icons land together the rest wait a frame or two.
+	/// </summary>
+	[Export] public int MaxPlacementsPerFrame { get; set; } = 4;
 	/// <summary>Wave reach in body radii at which pushes are weakest; matches FxLayer's largest reach.</summary>
 	[Export] public float FalloffReach { get; set; } = 3.8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
@@ -93,7 +103,7 @@ public partial class IconPusher : Node
 		var ownWindow = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
 		float refresh = DisplayServer.ScreenGetRefreshRate(DisplayServer.GetPrimaryScreen());
 		float stepRate = IconSlide.StepRate(refresh, MaxSlideStepsPerSecond, FallbackSlideStepsPerSecond);
-		_slides = new IconSlideAnimator(stepRate);
+		_slides = new IconSlideAnimator(stepRate, MaxSlideMessagesPerSecond);
 		_desktop = new DesktopIcons(ownWindow, nativeOffset, _slides);
 		_reader = new DesktopIcons(ownWindow, nativeOffset);
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
@@ -335,7 +345,7 @@ public partial class IconPusher : Node
 	/// <summary>Places every icon whose slide just ended, through explorer's own view so the new spot sticks.</summary>
 	private void FinishSlides()
 	{
-		while (_slides is not null && _slides.TryTakeFinished(out int index))
+		for (int placed = 0; placed < MaxPlacementsPerFrame && _slides is not null && _slides.TryTakeFinished(out int index); placed++)
 		{
 			if (!_sliding.Remove(index, out Vector2 to))
 			{
