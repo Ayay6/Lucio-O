@@ -58,6 +58,10 @@ public partial class IconPusher : Node
 	[Export] public float ShieldCheckInterval { get; set; } = 0.1f;
 	/// <summary>A shielded icon farther than this (px) from its spot counts as moved and is put back.</summary>
 	[Export] public float ShieldTolerance { get; set; } = 3f;
+	/// <summary>Shield look: a faint halo. Fill inside the bubble, its thin rim, and the soft glow around the rim (alpha 0-1).</summary>
+	[Export] public float ShieldFillAlpha { get; set; } = 0.06f;
+	[Export] public float ShieldRingAlpha { get; set; } = 0.3f;
+	[Export] public float ShieldGlowAlpha { get; set; } = 0.1f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -98,6 +102,11 @@ public partial class IconPusher : Node
 	private readonly Dictionary<int, Rect2> _shieldOnLanding = new();
 	private ShieldLayer? _shieldLayer;
 	private float _untilShieldCheck;
+	/// <summary>Its own view of the desktop for the shield checks, which run on a worker like the cast reads.</summary>
+	private DesktopIcons? _guardReader;
+	private Task<bool>? _guardRead;
+	private readonly List<int> _guardIndices = new();
+	private readonly List<DesktopIcon> _guardIcons = new();
 	private bool _log;
 	/// <summary>
 	/// Set only once this run's desktop layout is safely on disk. Until then nothing is pushed, and if the
@@ -125,11 +134,19 @@ public partial class IconPusher : Node
 		_slides = new IconSlideAnimator(stepRate, MaxSlideMessagesPerSecond);
 		_desktop = new DesktopIcons(ownWindow, nativeOffset, _slides);
 		_reader = new DesktopIcons(ownWindow, nativeOffset);
+		_guardReader = new DesktopIcons(ownWindow, nativeOffset);
 		_log = Array.IndexOf(OS.GetCmdlineUserArgs(), "--debug-icons") >= 0;
 		_snapshotSaved = SaveSnapshot(_desktop);
 		pet.SkillCast += OnSkillCast;
 		pet.UltCast += OnUltCast;
-		_shieldLayer = new ShieldLayer { Name = "Shields", Duration = ShieldSeconds };
+		_shieldLayer = new ShieldLayer
+		{
+			Name = "Shields",
+			Duration = ShieldSeconds,
+			FillAlpha = ShieldFillAlpha,
+			RingAlpha = ShieldRingAlpha,
+			GlowAlpha = ShieldGlowAlpha,
+		};
 		AddChild(_shieldLayer);
 		_shieldLayer.Bind(_shields, _screen.Position);
 		if (_log)
@@ -153,6 +170,7 @@ public partial class IconPusher : Node
 			_pet.UltCast -= OnUltCast;
 		}
 		_read?.Wait(500);
+		_guardRead?.Wait(500);
 		if (_slides is not null)
 		{
 			_slides.Dispose();
@@ -188,31 +206,66 @@ public partial class IconPusher : Node
 		GuardShields((float)delta);
 	}
 
-	/// <summary>Ages the shields and puts any shielded icon that was dragged away back on its spot.</summary>
+	/// <summary>
+	/// Ages the shields and puts any shielded icon that was dragged away back on its spot. The positions
+	/// are read on a worker (one cross-process read per shielded icon); this frame only compares and, rarely,
+	/// places an icon back.
+	/// </summary>
 	private void GuardShields(float dt)
 	{
+		if (_guardRead is not null && _guardRead.IsCompleted)
+		{
+			bool ok = _guardRead.Status == TaskStatus.RanToCompletion && _guardRead.Result;
+			_guardRead = null;
+			if (ok && Enabled)
+			{
+				PutBackMovedShields();
+			}
+		}
 		if (!_shields.Any)
 		{
 			return;
 		}
 		_shields.Step(dt, ShieldSeconds);
 		_untilShieldCheck -= dt;
-		if (_untilShieldCheck > 0f || !Enabled)
+		if (_untilShieldCheck > 0f || !Enabled || _guardRead is not null || _guardReader is null)
 		{
 			return;
 		}
 		_untilShieldCheck = ShieldCheckInterval;
+		_guardIndices.Clear();
 		foreach (IconShields.Shield shield in _shields.Items)
 		{
-			if (_sliding.ContainsKey(shield.Index) || _desktop!.ShellPosition(shield.Index) is not Vector2 current
-				|| !IconShields.IsMoved(current, shield.Locked, ShieldTolerance))
+			if (!_sliding.ContainsKey(shield.Index))
 			{
-				continue;
+				_guardIndices.Add(shield.Index);
 			}
-			_desktop.Place(shield.Index, shield.Locked);
-			if (_log)
+		}
+		if (_guardIndices.Count == 0)
+		{
+			return;
+		}
+		DesktopIcons reader = _guardReader;
+		_guardRead = Task.Run(() => reader.ReadIcons(_guardIndices, _guardIcons));
+	}
+
+	private void PutBackMovedShields()
+	{
+		foreach (DesktopIcon icon in _guardIcons)
+		{
+			// Shields may have expired or been cleared (restore) while the read ran.
+			foreach (IconShields.Shield shield in _shields.Items)
 			{
-				GD.Print($"[icons] shield #{shield.Index}: moved to {current}, put back at {shield.Locked}");
+				if (shield.Index != icon.Index || _sliding.ContainsKey(icon.Index)
+					|| !IconShields.IsMoved(icon.Position, shield.Locked, ShieldTolerance))
+				{
+					continue;
+				}
+				_desktop!.Place(icon.Index, shield.Locked);
+				if (_log)
+				{
+					GD.Print($"[icons] shield #{icon.Index}: moved to {icon.Position}, put back at {shield.Locked}");
+				}
 			}
 		}
 	}

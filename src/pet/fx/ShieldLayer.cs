@@ -4,8 +4,10 @@ using LucioO.Core;
 namespace LucioO.Pet.Fx;
 
 /// <summary>
-/// Draws the green shield bubble around each icon the ultimate pushed (see <see cref="IconShields"/>):
-/// a soft fill, a bright rim and a small highlight, fading in as the icon lands and out at the end.
+/// Draws the green shield around each icon the ultimate pushed (see <see cref="IconShields"/>): a faint
+/// halo (barely tinted fill, thin rim, soft glow) that leaves the icon readable, fading in as the icon
+/// lands and out at the end. Colors are premultiplied: with <c>PremultAlpha</c> blending the color is
+/// added as given, so an unpremultiplied green at low alpha still paints near full brightness.
 /// Created by <see cref="IconPusher"/>; reads its shields, owns no state of its own.
 /// </summary>
 public partial class ShieldLayer : Node2D
@@ -16,6 +18,9 @@ public partial class ShieldLayer : Node2D
 	public float FadeOut { get; set; } = 1f;
 	/// <summary>Bubble radius relative to the icon's larger side.</summary>
 	public float RadiusScale { get; set; } = 0.62f;
+	public float FillAlpha { get; set; } = 0.06f;
+	public float RingAlpha { get; set; } = 0.3f;
+	public float GlowAlpha { get; set; } = 0.1f;
 
 	private IconShields? _shields;
 	/// <summary>Window origin in screen coordinates: icon bounds are screen, drawing is window-local.</summary>
@@ -42,6 +47,8 @@ public partial class ShieldLayer : Node2D
 		_drewLast = any;
 	}
 
+	private Color Premultiplied(float alpha) => new(Color.R * alpha, Color.G * alpha, Color.B * alpha, alpha);
+
 	public override void _Draw()
 	{
 		if (_shields is null)
@@ -59,10 +66,9 @@ public partial class ShieldLayer : Node2D
 			float radius = RadiusScale * Mathf.Max(s.Bounds.Size.X, s.Bounds.Size.Y);
 			// A slow shimmer so the bubble reads as energy, not a sticker.
 			float shimmer = 0.85f + 0.15f * Mathf.Sin(_time * 4f + s.Index);
-			DrawCircle(center, radius, Color with { A = 0.13f * a }, true, -1f, true);
-			DrawArc(center, radius, 0f, Mathf.Tau, 64, Color with { A = 0.25f * a }, 9f, true);
-			DrawArc(center, radius, 0f, Mathf.Tau, 64, Color with { A = 0.9f * a * shimmer }, 2.5f, true);
-			DrawArc(center, radius * 0.78f, -2.5f, -1.6f, 16, Colors.White with { A = 0.55f * a }, 2f, true);
+			DrawCircle(center, radius, Premultiplied(FillAlpha * a), true, -1f, true);
+			DrawArc(center, radius, 0f, Mathf.Tau, 64, Premultiplied(GlowAlpha * a), 8f, true);
+			DrawArc(center, radius, 0f, Mathf.Tau, 64, Premultiplied(RingAlpha * a * shimmer), 1.5f, true);
 		}
 	}
 }
