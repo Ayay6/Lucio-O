@@ -107,6 +107,13 @@ public partial class IconPusher : Node
 	private Task<bool>? _guardRead;
 	private readonly List<int> _guardIndices = new();
 	private readonly List<DesktopIcon> _guardIcons = new();
+	/// <summary>
+	/// Where each shielded icon actually came to rest, as first read back from explorer. A shield locks
+	/// the icon there, not at the push's target: with "Align icons to grid" explorer snaps a placed icon to
+	/// a grid cell, so comparing with the target saw every shielded icon as dragged and kept re-placing it
+	/// (each re-place could snap it to another cell, and the lag lasted the whole shield).
+	/// </summary>
+	private readonly Dictionary<int, Vector2> _shieldAnchors = new();
 	private bool _log;
 	/// <summary>
 	/// Set only once this run's desktop layout is safely on disk. Until then nothing is pushed, and if the
@@ -227,6 +234,10 @@ public partial class IconPusher : Node
 			return;
 		}
 		_shields.Step(dt, ShieldSeconds);
+		if (!_shields.Any)
+		{
+			_shieldAnchors.Clear();
+		}
 		_untilShieldCheck -= dt;
 		if (_untilShieldCheck > 0f || !Enabled || _guardRead is not null || _guardReader is null)
 		{
@@ -254,18 +265,23 @@ public partial class IconPusher : Node
 		foreach (DesktopIcon icon in _guardIcons)
 		{
 			// Shields may have expired or been cleared (restore) while the read ran.
-			foreach (IconShields.Shield shield in _shields.Items)
+			if (!_shields.IsShielded(icon.Index) || _sliding.ContainsKey(icon.Index))
 			{
-				if (shield.Index != icon.Index || _sliding.ContainsKey(icon.Index)
-					|| !IconShields.IsMoved(icon.Position, shield.Locked, ShieldTolerance))
-				{
-					continue;
-				}
-				_desktop!.Place(icon.Index, shield.Locked);
-				if (_log)
-				{
-					GD.Print($"[icons] shield #{icon.Index}: moved to {icon.Position}, put back at {shield.Locked}");
-				}
+				continue;
+			}
+			if (!_shieldAnchors.TryGetValue(icon.Index, out Vector2 anchor))
+			{
+				_shieldAnchors[icon.Index] = icon.Position;
+				continue;
+			}
+			if (!IconShields.IsMoved(icon.Position, anchor, ShieldTolerance))
+			{
+				continue;
+			}
+			_desktop!.Place(icon.Index, anchor);
+			if (_log)
+			{
+				GD.Print($"[icons] shield #{icon.Index}: moved to {icon.Position}, put back at {anchor}");
 			}
 		}
 	}
