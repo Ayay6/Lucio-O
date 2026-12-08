@@ -216,7 +216,9 @@ state machine class).
   0.35) lowers the target speed, so it slows down through the normal acceleration/damping (rule 7) and
   composes with the heal-mode factor. Resting, being grabbed or a click ends it. `PetSnapshot.Grooving`
   tells the view: FrogView puts on white headphones (off-white band and cups, light grey rim and
-  cushions) that drop in from above, eased over `HeadphonesTransition` (0.4 s) both ways, and nods the
+  cushions). The free arm reaches up to the ear first (`HeadphonesReachTime`), the headphones then drop
+  in from above (or lift off) over `HeadphonesTransition` (0.4 s), and the hand lingers
+  `HeadphonesReachHold` before swinging back down, and nods the
   head to `HeadphonesBeatRate` (2 Hz, `GrooveNod`). While fully on the cups pulse to the beat and
   NoteLayer pops a small vibrating note out of one ear and then the other every 0.5 s.
   `PetView.Headphones` (0..1) and `Left/RightEarPosition` are how the effect layer knows; art without

@@ -74,6 +74,12 @@ public partial class FrogView : PetView
 	[ExportGroup("Headphones")]
 	/// <summary>Seconds to put them on or take them off (eased both ways). When is decided by the logic (snapshot.Grooving).</summary>
 	[Export] public float HeadphonesTransition { get; set; } = 0.4f;
+	/// <summary>Seconds for the free arm to reach up to the ear (and back down) when it puts them on or takes them off.</summary>
+	[Export] public float HeadphonesReachTime { get; set; } = 0.18f;
+	/// <summary>Seconds the hand stays at the ear after the headphones have settled.</summary>
+	[Export] public float HeadphonesReachHold { get; set; } = 0.12f;
+	/// <summary>Free-arm angle (radians, from the shoulder) with the hand at the ear.</summary>
+	[Export] public float HeadphonesReachAngle { get; set; } = -2.25f;
 	/// <summary>Beats per second the cups pulse to while on.</summary>
 	[Export] public float HeadphonesBeatRate { get; set; } = 2f;
 	/// <summary>How far the head nods to the beat while grooving, in body radii.</summary>
@@ -114,6 +120,8 @@ public partial class FrogView : PetView
 	private bool _wasAirborne;
 	/// <summary>0..1, eased toward 1 while the headphones should be on and 0 otherwise.</summary>
 	private float _phones;
+	private float _reach;
+	private float _reachHold;
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
@@ -217,6 +225,8 @@ public partial class FrogView : PetView
 			: held ? -1.9f + 0.5f * Mathf.Sin(_time * 11f)
 			: resting ? 1.9f
 			: 1.95f - 0.6f * stride * push;
+		// Reaching up to put the headphones on or take them off; LerpAngle swings it out round the back.
+		backArmAngle = Mathf.LerpAngle(backArmAngle, HeadphonesReachAngle, Mathf.SmoothStep(0f, 1f, _reach));
 		DrawArm(new Vector2(-0.28f * r, 0.2f * r), backArmAngle, 0.26f * r, r);
 
 		// Legs and skates. Hips ride with the upper body; feet stay on the ground (or tuck/dangle).
@@ -264,8 +274,26 @@ public partial class FrogView : PetView
 	private void StepHeadphones(in PetSnapshot snapshot, float dt)
 	{
 		bool on = snapshot.Grooving && snapshot.Locomotion != Locomotion.Dragged;
-		float step = HeadphonesTransition > 0f ? dt / HeadphonesTransition : 1f;
-		_phones = Mathf.MoveToward(_phones, on ? 1f : 0f, step);
+		float target = on ? 1f : 0f;
+		bool changing = _phones != target;
+		// The free hand goes up first, the headphones move only once it is at the ear, and it lingers a
+		// moment before dropping back into the swing. Being picked up skips the wait.
+		if (changing)
+		{
+			_reachHold = HeadphonesReachHold;
+		}
+		else
+		{
+			_reachHold = Mathf.Max(0f, _reachHold - dt);
+		}
+		float reachStep = HeadphonesReachTime > 0f ? dt / HeadphonesReachTime : 1f;
+		_reach = Mathf.MoveToward(_reach, changing || _reachHold > 0f ? 1f : 0f, reachStep);
+		bool handReady = _reach >= 0.95f || snapshot.Locomotion == Locomotion.Dragged;
+		if (handReady)
+		{
+			float step = HeadphonesTransition > 0f ? dt / HeadphonesTransition : 1f;
+			_phones = Mathf.MoveToward(_phones, target, step);
+		}
 		Headphones = Mathf.SmoothStep(0f, 1f, _phones);
 	}
 
