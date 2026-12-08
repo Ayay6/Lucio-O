@@ -73,10 +73,23 @@ public partial class FrogView : PetView
 
 	[ExportGroup("Skate glow")]
 	/// <summary>Length of the glow streak behind the skates at full speed, in body radii.</summary>
-	[Export] public float GlowTrailLength { get; set; } = 1.4f;
+	[Export] public float GlowTrailLength { get; set; } = 2.1f;
 	/// <summary>Glow strength when slow or in the air; full speed on a wall reaches 1.</summary>
 	[Export] public float GlowIdleStrength { get; set; } = 0.35f;
 	[Export] public float GlowAlpha { get; set; } = 0.16f;
+	/// <summary>
+	/// How fast (1/s) the glow turns to lie flat along the surface under the skates. The body leans into
+	/// speed, but the glow stays parallel to the floor or window edge, and turns smoothly round corners.
+	/// </summary>
+	[Export] public float GlowAlignRate { get; set; } = 14f;
+	/// <summary>Seconds for the glow to fade out on takeoff (no shadow in the air) and back in on landing.</summary>
+	[Export] public float GlowGroundFade { get; set; } = 0.15f;
+	/// <summary>How far the glow reaches ahead of and behind the skates when slow, in body radii.</summary>
+	[Export] public float GlowHalfLength { get; set; } = 0.45f;
+	/// <summary>Thickness of the glow's core across the surface, in body radii (the two softer layers are wider).</summary>
+	[Export] public float GlowThickness { get; set; } = 0.1f;
+	/// <summary>How much of the mode color the glow's core adds at full strength (the softer layers add less).</summary>
+	[Export] public float GlowBrightness { get; set; } = 0.9f;
 
 	private const int EllipseSegments = 28;
 	private const float Outline = 0.05f;
@@ -100,6 +113,22 @@ public partial class FrogView : PetView
 	private float _aim;
 	private float _aimTarget;
 	private bool _wasAirborne;
+	/// <summary>World angle the skate glow is drawn at; eases toward the surface's angle.</summary>
+	private float _glowAngle;
+	private bool _glowAngleSet;
+	/// <summary>0..1: on a surface 1, in the air or held 0, eased so the glow fades instead of popping.</summary>
+	private float _glowGround;
+	/// <summary>
+	/// Where the skates touched the surface recently (window coordinates), newest last. The glow is drawn
+	/// along this path, so it bends round a corner the way the skates went instead of sticking out straight.
+	/// </summary>
+	private readonly Vector2[] _contacts = new Vector2[96];
+	private int _contactCount;
+	private const int GlowPoints = 20;
+	private readonly Vector2[] _glowPath = new Vector2[100];
+	private readonly float[] _glowPathLength = new float[100];
+	private readonly Vector2[] _glowStrip = new Vector2[GlowPoints];
+	private readonly Color[] _glowColors = new Color[GlowPoints];
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
@@ -154,6 +183,24 @@ public partial class FrogView : PetView
 		_wasAirborne = airborne;
 		_aim = Smoothing.ExpDecay(_aim, _aimTarget, AimRate, dt);
 
+		// Off a surface (in the air, held) there is no floor to lie along: follow the body.
+		float glowTarget = snapshot.SurfaceNormal == Vector2.Zero ? rotation : PetBody.RotationForNormal(snapshot.SurfaceNormal);
+		_glowAngle = _glowAngleSet
+			? Smoothing.WrapAngle(Smoothing.ExpDecayAngle(_glowAngle, glowTarget, GlowAlignRate, dt))
+			: glowTarget;
+		_glowAngleSet = true;
+
+		bool grounded = snapshot.SurfaceNormal != Vector2.Zero && snapshot.Locomotion != Locomotion.Dragged;
+		_glowGround = Mathf.MoveToward(_glowGround, grounded ? 1f : 0f, GlowGroundFade > 0f ? dt / GlowGroundFade : 1f);
+		if (grounded)
+		{
+			RecordContact(Position + new Vector2(0f, 0.96f * r).Rotated(_glowAngle), r);
+		}
+		else if (_glowGround <= 0f)
+		{
+			_contactCount = 0;
+		}
+
 		QueueRedraw();
 	}
 
@@ -188,8 +235,9 @@ public partial class FrogView : PetView
 		float tilt = 0.1f * push + 0.04f * stride * push - 0.12f * cast + (held ? 0.35f * _dangle : 0f) + (air ? -0.06f : 0f);
 		Transform2D upper = new Transform2D(0f, hip) * Transform2D.Identity.Rotated(tilt) * new Transform2D(0f, new Vector2(0f, bob) - hip);
 
-		DrawSetTransformMatrix(figure);
-		DrawSkateGlow(r, resting ? 0f : Mathf.Lerp(GlowIdleStrength, 1f, push), push);
+		// The glow is drawn in window coordinates along the path the skates took (see RecordContact).
+		DrawSetTransformMatrix(Transform.AffineInverse());
+		DrawSkateGlow(r, resting ? 0f : Mathf.Lerp(GlowIdleStrength, 1f, push) * Mathf.SmoothStep(0f, 1f, _glowGround), push);
 
 		// Back arm sits behind everything else on the upper body.
 		DrawSetTransformMatrix(figure * upper);
@@ -431,19 +479,85 @@ public partial class FrogView : PetView
 	}
 
 	/// <summary>Mode-colored light under the wheels that streaks backward with speed.</summary>
+	/// <summary>Adds the current contact point to the path, a few pixels apart, dropping the oldest.</summary>
+	private void RecordContact(Vector2 contact, float r)
+	{
+		if (_contactCount > 0 && _contacts[_contactCount - 1].DistanceTo(contact) < 0.04f * r)
+		{
+			_contacts[_contactCount - 1] = contact;
+			return;
+		}
+		if (_contactCount == _contacts.Length)
+		{
+			Array.Copy(_contacts, 1, _contacts, 0, _contacts.Length - 1);
+			_contactCount--;
+		}
+		_contacts[_contactCount++] = contact;
+	}
+
+	/// <summary>
+	/// A soft strip along the surface: a little ahead of the skates, then back along the recorded contact
+	/// path (longer with speed), fading toward both ends. Three widths stand in for a blur.
+	/// </summary>
 	private void DrawSkateGlow(float r, float strength, float push)
 	{
-		if (strength <= 0f)
+		if (strength <= 0.002f || _contactCount == 0)
 		{
 			return;
 		}
-		float trail = GlowTrailLength * push * r;
-		var center = new Vector2(0.04f * r - trail * 0.5f, 0.96f * r);
-		var radii = new Vector2(0.45f * r + trail * 0.5f, 0.05f * r);
-		// Three soft layers stand in for a blur.
-		for (int i = 0; i < 3; i++)
+		// Path from the front tip back through the contacts, newest first.
+		Vector2 contact = _contacts[_contactCount - 1];
+		Vector2 forward = Vector2.FromAngle(_glowAngle) * _snap.Facing;
+		float ahead = GlowHalfLength * r;
+		float behind = (GlowHalfLength + GlowTrailLength * push) * r;
+		int n = 0;
+		_glowPath[n] = contact + forward * ahead;
+		_glowPathLength[n++] = 0f;
+		_glowPath[n] = contact;
+		_glowPathLength[n] = ahead;
+		n++;
+		for (int i = _contactCount - 2; i >= 0 && n < _glowPath.Length && _glowPathLength[n - 1] < ahead + behind; i--)
 		{
-			Ellipse(center, new Vector2(radii.X * (1f + 0.15f * i), radii.Y * (1f + 0.5f * i)), _accent with { A = GlowAlpha * strength / (i + 1.5f) });
+			_glowPath[n] = _contacts[i];
+			_glowPathLength[n] = _glowPathLength[n - 1] + _contacts[i].DistanceTo(_glowPath[n - 1]);
+			n++;
+		}
+		// Too little history yet (just landed): extend straight back along the surface.
+		if (_glowPathLength[n - 1] < ahead + behind && n < _glowPath.Length)
+		{
+			float missing = ahead + behind - _glowPathLength[n - 1];
+			_glowPath[n] = _glowPath[n - 1] - forward * missing;
+			_glowPathLength[n] = _glowPathLength[n - 1] + missing;
+			n++;
+		}
+		float total = Mathf.Min(_glowPathLength[n - 1], ahead + behind);
+
+		for (int layer = 2; layer >= 0; layer--)
+		{
+			float alpha = GlowAlpha * strength / (layer + 1.5f);
+			float width = GlowThickness * r * (1f + layer);
+			int segment = 1;
+			for (int k = 0; k < GlowPoints; k++)
+			{
+				float d = total * k / (GlowPoints - 1);
+				while (segment < n - 1 && _glowPathLength[segment] < d)
+				{
+					segment++;
+				}
+				float span = _glowPathLength[segment] - _glowPathLength[segment - 1];
+				float f = span > 1e-4f ? (d - _glowPathLength[segment - 1]) / span : 0f;
+				_glowStrip[k] = _glowPath[segment - 1].Lerp(_glowPath[segment], Mathf.Clamp(f, 0f, 1f));
+				// Brightest at the skates, soft at the front tip, a long fade along the trail.
+				float shape = d < ahead
+					? Mathf.SmoothStep(0f, 1f, d / Mathf.Max(ahead, 1e-3f))
+					: 1f - Mathf.SmoothStep(0f, 1f, (d - ahead) / Mathf.Max(behind, 1e-3f));
+				// Light, not paint: the color is added at GlowBrightness while alpha only slightly dims what is
+				// behind (PremultAlpha), and both follow the shape so the ends fade to nothing.
+				float a = Mathf.Clamp(alpha * shape, 0f, 1f);
+				float light = Mathf.Clamp(GlowBrightness * strength * shape / (layer + 1f), 0f, 1f);
+				_glowColors[k] = new Color(_accent.R * light, _accent.G * light, _accent.B * light, a);
+			}
+			DrawPolylineColors(_glowStrip, _glowColors, width, true);
 		}
 	}
 
