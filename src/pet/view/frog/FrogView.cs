@@ -103,6 +103,8 @@ public partial class FrogView : PetView
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
+	/// <summary>Just above the crown, between the eyes.</summary>
+	protected override Vector2 HeadTopLocal => new(0f, -0.8f * BodyRadius);
 
 	public override void _Ready()
 	{

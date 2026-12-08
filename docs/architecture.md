@@ -204,6 +204,12 @@ state machine class).
 - No afterimages or speed lines (user feedback: too dizzying); motion is conveyed only by the shoe glow
 - All sizes are multiples of `BodyRadius`
 
+- **Music notes** (`src/pet/fx/NoteLayer.cs`, a Node2D next to FxLayer): every 20-40 s (`BurstInterval`) a
+  burst of 3 notes (♪ or ♫, drawn with primitives: oval head, stem, flag or beam) leaves the top of the
+  head (`PetView.HeadTopPosition`), rises 2.2 body radii with a sway, pops in and fades out over 2.4 s.
+  Decorative only; 8 pooled notes, premultiplied colors, no per-frame allocation. `Burst(n)` starts one
+  on demand. Hidden and paused with the pet
+
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 
 - On every `SkillCast`: read the desktop icons (explorer's SysListView32, positions read through a
