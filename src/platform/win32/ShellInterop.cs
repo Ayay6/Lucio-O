@@ -87,6 +87,21 @@ internal static class ShellInterop
 			[In, MarshalAs(UnmanagedType.LPArray)] NativeMethods.Point[] points, uint flags);
 	}
 
+	/// <summary>FWF_SNAPTOGRID: the view's "Align icons to grid".</summary>
+	public const uint FwfSnapToGrid = 0x4;
+
+	[ComImport, Guid("1AF3A467-214F-4298-908E-06B03E0B39F9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	public interface IFolderView2
+	{
+		// IFolderView's 14 methods, then SetGroupBy, GetGroupBy, SetViewProperty, GetViewProperty,
+		// SetTileViewProperties, SetExtendedTileViewProperties, SetText
+		void _VtblGap1_21();
+
+		void SetCurrentFolderFlags(uint mask, uint flags);
+
+		uint GetCurrentFolderFlags();
+	}
+
 	[ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	public interface IShellFolder
 	{

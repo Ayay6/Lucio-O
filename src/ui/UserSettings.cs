@@ -11,6 +11,8 @@ public static class UserSettings
 	private const string Path = "user://settings.cfg";
 	private const string Section = "menu";
 	private const string RestoreOnQuitKey = "restore_icons_on_quit";
+	private const string StateSection = "state";
+	private const string GridSnapSuspendedKey = "grid_snap_suspended";
 
 	/// <summary>Put the icons the pet pushed back when quitting from the menu. Default on.</summary>
 	public static bool RestoreOnQuit
@@ -20,6 +22,25 @@ public static class UserSettings
 		{
 			ConfigFile config = Load();
 			config.SetValue(Section, RestoreOnQuitKey, value);
+			Error error = config.Save(Path);
+			if (error != Error.Ok)
+			{
+				GD.PushWarning($"[settings] Could not save {Path}: {error}");
+			}
+		}
+	}
+
+	/// <summary>
+	/// Set while the pet has turned the desktop's "Align icons to grid" off and owes it back. Written
+	/// before turning it off, so if the pet is killed the next start still knows to turn it back on.
+	/// </summary>
+	public static bool GridSnapSuspended
+	{
+		get => Load().GetValue(StateSection, GridSnapSuspendedKey, false).AsBool();
+		set
+		{
+			ConfigFile config = Load();
+			config.SetValue(StateSection, GridSnapSuspendedKey, value);
 			Error error = config.Save(Path);
 			if (error != Error.Ok)
 			{

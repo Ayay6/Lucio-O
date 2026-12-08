@@ -23,6 +23,8 @@ public partial class Main : Node2D
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
 	private IconPusher _iconPusher = null!;
+	/// <summary>This run turned "Align icons to grid" off and must turn it back on.</summary>
+	private bool _gridSnapSuspended;
 	private PetMenu _menu = null!;
 	/// <summary>Another pet is already running: this one does nothing and quits.</summary>
 	private bool _duplicate;
@@ -61,6 +63,7 @@ public partial class Main : Node2D
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
+		SuspendGridSnap();
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 
@@ -103,6 +106,51 @@ public partial class Main : Node2D
 		_menu.RestoreRequested -= OnRestoreRequested;
 		_menu.RestoreOnQuitChanged -= OnRestoreOnQuitChanged;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
+		// Any other way out (closing the window, the tree going away) still gives the setting back.
+		ResumeGridSnap();
+	}
+
+	/// <summary>
+	/// Turns the desktop's "Align icons to grid" off for this run, so pushed icons land where the waves put
+	/// them instead of jumping to grid cells (and explorer is not re-snapping every slide step). A marker is
+	/// saved first: if the last run was killed while it was off, it counts as on and is given back at the
+	/// end of this run.
+	/// </summary>
+	private void SuspendGridSnap()
+	{
+		bool owed = UserSettings.GridSnapSuspended;
+		if (!owed && DesktopGridSnap.IsOn() != true)
+		{
+			return;
+		}
+		if (!owed)
+		{
+			UserSettings.GridSnapSuspended = true;
+		}
+		if (DesktopGridSnap.Set(false))
+		{
+			_gridSnapSuspended = true;
+			GD.Print("[icons] \"Align icons to grid\" turned off for this run");
+		}
+		else if (!owed)
+		{
+			UserSettings.GridSnapSuspended = false;
+		}
+	}
+
+	/// <summary>Gives "Align icons to grid" back if this run turned it off. Runs after icons are put back.</summary>
+	private void ResumeGridSnap()
+	{
+		if (!_gridSnapSuspended)
+		{
+			return;
+		}
+		_gridSnapSuspended = false;
+		if (DesktopGridSnap.Set(true))
+		{
+			UserSettings.GridSnapSuspended = false;
+			GD.Print("[icons] \"Align icons to grid\" turned back on");
+		}
 	}
 
 	private void OnGrabStarted(Vector2 cursor)
@@ -139,6 +187,8 @@ public partial class Main : Node2D
 			int? restored = _iconPusher.UndoPushes();
 			GD.Print(restored is { } n ? $"[icons] put {n} pushed icons back on quit" : "[icons] could not put pushed icons back on quit");
 		}
+		// After the icons are back: they return to the grid cells they came from, so snapping changes nothing.
+		ResumeGridSnap();
 		GetTree().Quit();
 	}
 

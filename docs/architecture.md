@@ -240,6 +240,12 @@ state machine class).
   first: explorer un-overlaps and re-flows icons by itself, so icons the pet never touched moved too and
   stayed out of place, and users expect the desktop they started with. Only the menu's Quit does this;
   killing the process does not (the snapshots and the restore menu still cover that)
+- **"Align icons to grid" is off while the pet runs** (`src/platform/DesktopGridSnap.cs`, IFolderView2 folder
+  flag `FWF_SNAPTOGRID`, the same switch as the desktop's View menu): with it on, explorer snaps every
+  placed icon to a cell, so pushes jump and re-flow. On start, if it is on, `Main` first saves
+  `grid_snap_suspended` in `user://settings.cfg` and then turns it off; on Quit it turns it back on after
+  the icons are put back, and clears the marker. If the pet was killed, the marker makes the next run
+  turn it back on when that run ends. If it was off to begin with, nothing changes
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)
   but a full read of 39 icons takes about 4-5.5 ms, and a slide used to send one synchronous message per
