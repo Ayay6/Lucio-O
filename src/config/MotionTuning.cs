@@ -140,8 +140,12 @@ public partial class MotionTuning : Resource
 	[Export] public float CompanionArriveTolerance { get; set; } = 3f;
 	/// <summary>Put down elsewhere, it heads home after this many seconds; 0 = it stays where it was put.</summary>
 	[Export] public float CompanionReturnHomeAfter { get; set; } = 0f;
-	/// <summary>An edge counts as something to sit on when its normal points this much up (-Y); anything less, it slides down.</summary>
-	[Export] public float CompanionSitNormal { get; set; } = 0.7f;
+	/// <summary>
+	/// An edge counts as something to sit on when its normal points this much up (-Y); anything less, it
+	/// slides down. Close to 1 so it never stops partway round a rounded corner: at 0.7 it settled tilted
+	/// at 45 degrees in the screen's bottom corner after sliding down a side edge.
+	/// </summary>
+	[Export] public float CompanionSitNormal { get; set; } = 0.97f;
 	/// <summary>Under an edge whose normal points this much down it lets go and drops.</summary>
 	[Export] public float CompanionLetGoNormal { get; set; } = 0.3f;
 	/// <summary>Landing after a drop of more than this share of the screen height raises a puff of dust.</summary>

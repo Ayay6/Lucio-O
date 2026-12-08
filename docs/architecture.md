@@ -190,7 +190,7 @@ company instead:
 - Arrival needs no snapping: `PetBody.SpeedLimit` is capped at `Homing.ArrivalSpeed` (v = sqrt(2ad),
   with a = `CompanionArriveBraking` × Braking) for the distance left, so ordinary braking eases it to a
   stop on the spot. There it rests (`PetBody.Resting`) facing the screen center
-- It only sits on edges that face up (normal at least `CompanionSitNormal` up: the floor, window
+- It only sits on edges that face up (normal at least `CompanionSitNormal` (0.97) up: the floor, window
   tops). On a wall it slides down; under a ceiling (normal more than `CompanionLetGoNormal` down) it lets
   go and drops (`PetBody.LetGo`). So it never rides walls or ceilings on the way home either
 - The user can still drag it anywhere. Let go, it is not thrown. If a wall is beside it (a window
