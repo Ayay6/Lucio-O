@@ -36,6 +36,19 @@ public partial class FxLayer : Node2D
 	/// <summary>Alpha of the wide, faint arc drawn under each heal wave as a glow.</summary>
 	[Export] public float HealGlowAlpha { get; set; } = 0.07f;
 
+	[ExportGroup("Wave softness")]
+	/// <summary>Share of a wave's life spent fading in, so it does not pop out of the horn.</summary>
+	[Export] public float WaveFadeIn { get; set; } = 0.12f;
+	/// <summary>How fast the wave fades as it travels: alpha follows (1 - t)^power after the fade-in.</summary>
+	[Export] public float WaveFadePower { get; set; } = 1.6f;
+	/// <summary>Share of the arc at each end over which it thins out to nothing (soft tips instead of cut ends).</summary>
+	[Export] public float WaveTipSoftness { get; set; } = 0.3f;
+	/// <summary>A wave ends this much thinner than it starts.</summary>
+	[Export] public float WaveTaper { get; set; } = 0.55f;
+	/// <summary>Soft halo drawn around every wave: width in wave widths and alpha relative to the wave.</summary>
+	[Export] public float WaveHaloWidth { get; set; } = 2.6f;
+	[Export] public float WaveHaloAlpha { get; set; } = 0.22f;
+
 	private struct Wave
 	{
 		public bool Alive;
@@ -55,6 +68,11 @@ public partial class FxLayer : Node2D
 	private PetMode _castMode;
 
 	private readonly Wave[] _waves = new Wave[12];
+
+	private const int ArcPoints = 24;
+	/// <summary>Reused for every soft arc, so drawing allocates nothing per frame.</summary>
+	private readonly Vector2[] _arcPoints = new Vector2[ArcPoints];
+	private readonly Color[] _arcColors = new Color[ArcPoints];
 
 	private PetController? _pet;
 	private PetView? _view;
@@ -126,14 +144,39 @@ public partial class FxLayer : Node2D
 			float radius = Mathf.Lerp(0.25f * r, w.Reach * r, easeOut);
 			// Arcs open up a little as they travel, like sound spreading from a horn.
 			float spread = w.Spread * (0.6f + 0.4f * easeOut);
-			float fade = 1f - t;
-			float width = w.Width * (1f - 0.4f * t);
+			float fadeIn = WaveFadeIn > 0f ? Mathf.SmoothStep(0f, 1f, t / WaveFadeIn) : 1f;
+			float fade = fadeIn * Mathf.Pow(1f - t, WaveFadePower);
+			float width = w.Width * (1f - WaveTaper * easeOut);
 			if (w.GlowAlpha > 0f)
 			{
-				DrawArc(origin, radius, heading - spread, heading + spread, 20, w.Color with { A = w.GlowAlpha * fade }, width * 3f, true);
+				DrawSoftArc(origin, radius, heading, spread, w.Color, w.GlowAlpha * fade, width * 3f);
 			}
-			DrawArc(origin, radius, heading - spread, heading + spread, 20, w.Color with { A = fade }, width, true);
+			DrawSoftArc(origin, radius, heading, spread, w.Color, WaveHaloAlpha * fade, width * WaveHaloWidth);
+			DrawSoftArc(origin, radius, heading, spread, w.Color, fade, width);
 		}
+	}
+
+	/// <summary>
+	/// An arc whose ends thin out to nothing. Colors are premultiplied: with <c>PremultAlpha</c> blending the
+	/// color is added as given, so an unpremultiplied color would stay at full brightness however low its alpha.
+	/// </summary>
+	private void DrawSoftArc(Vector2 center, float radius, float heading, float halfAngle, Color color, float alpha, float width)
+	{
+		if (alpha <= 0.002f || width <= 0f)
+		{
+			return;
+		}
+		for (int i = 0; i < ArcPoints; i++)
+		{
+			float u = i / (float)(ArcPoints - 1);
+			float angle = heading - halfAngle + 2f * halfAngle * u;
+			_arcPoints[i] = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+			float edge = Mathf.Min(u, 1f - u);
+			float tip = WaveTipSoftness > 0f ? Mathf.SmoothStep(0f, 1f, edge / WaveTipSoftness) : 1f;
+			float a = Mathf.Clamp(alpha * tip, 0f, 1f);
+			_arcColors[i] = new Color(color.R * a, color.G * a, color.B * a, a);
+		}
+		DrawPolylineColors(_arcPoints, _arcColors, width, true);
 	}
 
 	/// <summary>
