@@ -210,13 +210,17 @@ state machine class).
   Decorative only; 8 pooled notes, premultiplied colors, no per-frame allocation. `Burst(n)` starts one
   on demand. Hidden and paused with the pet
 
-- **Headphones** (FrogView, cosmetic like blinking): every 20-40 s (`HeadphonesInterval`) the frog puts
-  headphones on for 6-10 s (`HeadphonesDuration`): a dark band and two cups that drop in from above,
-  eased over `HeadphonesTransition` (0.4 s) both ways; being picked up takes them off. While fully on,
-  the cups pulse to `HeadphonesBeatRate` (2 Hz) and NoteLayer pops a small vibrating note out of one ear
-  and then the other every 0.5 s. `PetView.Headphones` (0..1) and `Left/RightEarPosition` are how the
-  effect layer knows; art without headphones leaves them at 0. Body colors stay fixed: the headphones
-  are neutral grey, not the mode color
+- **Groove / headphones**: the logic decides when. `WanderBrain` starts a groove every 20-40 s
+  (`MotionTuning.GrooveInterval`) once the pet is on a surface, lasting 6-10 s (`GrooveDuration`). While
+  grooving it plans no hops, turns or zigzags, and `PetBody.GrooveSpeedFactor` (`GrooveSpeedFactor`,
+  0.35) lowers the target speed, so it slows down through the normal acceleration/damping (rule 7) and
+  composes with the heal-mode factor. Resting, being grabbed or a click ends it. `PetSnapshot.Grooving`
+  tells the view: FrogView puts on white headphones (off-white band and cups, light grey rim and
+  cushions) that drop in from above, eased over `HeadphonesTransition` (0.4 s) both ways, and nods the
+  head to `HeadphonesBeatRate` (2 Hz, `GrooveNod`). While fully on the cups pulse to the beat and
+  NoteLayer pops a small vibrating note out of one ear and then the other every 0.5 s.
+  `PetView.Headphones` (0..1) and `Left/RightEarPosition` are how the effect layer knows; art without
+  headphones leaves them at 0. Body colors stay fixed: the headphones are white, not the mode color
 
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 

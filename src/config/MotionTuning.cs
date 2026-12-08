@@ -28,6 +28,14 @@ public partial class MotionTuning : Resource
 	[Export] public float HealSpeedFactor { get; set; } = 0.55f;
 	/// <summary>Time between autonomous mode switches (min, max) s.</summary>
 	[Export] public Vector2 ModeSwitchInterval { get; set; } = new(15f, 40f);
+
+	[ExportGroup("Groove (headphones)")]
+	/// <summary>Seconds between grooves, when the pet puts headphones on and cruises slowly (min, max).</summary>
+	[Export] public Vector2 GrooveInterval { get; set; } = new(20f, 40f);
+	/// <summary>How long a groove lasts (min, max) s.</summary>
+	[Export] public Vector2 GrooveDuration { get; set; } = new(6f, 10f);
+	/// <summary>Cruise speed while grooving, as a fraction (composes with the mode's factor). Reached through the usual acceleration.</summary>
+	[Export] public float GrooveSpeedFactor { get; set; } = 0.35f;
 	/// <summary>Seconds between skill casts (the speaker's spray). Not cast while resting or held.</summary>
 	[Export] public float SkillInterval { get; set; } = 5f;
 	/// <summary>A jump fires the skill early if at least this long (s) has passed since the last cast.</summary>

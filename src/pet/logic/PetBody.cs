@@ -33,6 +33,8 @@ public sealed class PetBody
 	public float SpeedMultiplier = 1f;
 	/// <summary>Set by the mode (speed = 1, heal &lt; 1). Riding speed eases to the new target through normal braking.</summary>
 	public float ModeSpeedFactor = 1f;
+	/// <summary>Slower while grooving to music (see WanderBrain); 1 otherwise.</summary>
+	public float GrooveSpeedFactor = 1f;
 	/// <summary>Resting: the ride target drops to zero, so the pet brakes to a stop where it is.</summary>
 	public bool Resting;
 
@@ -77,7 +79,7 @@ public sealed class PetBody
 		// Moving direction's vertical component: negative while climbing.
 		float slope = here.Tangent.Y * Direction;
 		float target = Resting ? 0f
-			: Direction * _t.CruiseSpeed * SpeedMultiplier * ModeSpeedFactor * (1f + _t.SlopeSpeedFactor * slope);
+			: Direction * _t.CruiseSpeed * SpeedMultiplier * ModeSpeedFactor * GrooveSpeedFactor * (1f + _t.SlopeSpeedFactor * slope);
 
 		bool speedingUp = SpeedAlongPath == 0f
 			|| (Mathf.Sign(target) == Mathf.Sign(SpeedAlongPath) && Mathf.Abs(target) > Mathf.Abs(SpeedAlongPath));

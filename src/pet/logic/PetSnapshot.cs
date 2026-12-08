@@ -30,6 +30,7 @@ public enum PetMode
 /// <param name="Resting">Sitting still after being put down.</param>
 /// <param name="UltCharge">0..1, the ultimate's charge.</param>
 /// <param name="UltWindUp">0 normally; rises 0..1 during the short warning before the ultimate fires.</param>
+/// <param name="Grooving">Listening to music: art can put headphones on. The body cruises slowly meanwhile.</param>
 public readonly record struct PetSnapshot(
 	Vector2 Position,
 	Vector2 Velocity,
@@ -43,4 +44,5 @@ public readonly record struct PetSnapshot(
 	float SpeedRatio,
 	bool Resting,
 	float UltCharge = 0f,
-	float UltWindUp = 0f);
+	float UltWindUp = 0f,
+	bool Grooving = false);

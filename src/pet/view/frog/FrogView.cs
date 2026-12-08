@@ -72,16 +72,16 @@ public partial class FrogView : PetView
 	[Export] public float AimRate { get; set; } = 10f;
 
 	[ExportGroup("Headphones")]
-	/// <summary>Seconds between putting the headphones on, picked at random in this range.</summary>
-	[Export] public Vector2 HeadphonesInterval { get; set; } = new(20f, 40f);
-	/// <summary>Seconds the headphones stay on, picked at random in this range.</summary>
-	[Export] public Vector2 HeadphonesDuration { get; set; } = new(6f, 10f);
-	/// <summary>Seconds to put them on or take them off (eased both ways).</summary>
+	/// <summary>Seconds to put them on or take them off (eased both ways). When is decided by the logic (snapshot.Grooving).</summary>
 	[Export] public float HeadphonesTransition { get; set; } = 0.4f;
 	/// <summary>Beats per second the cups pulse to while on.</summary>
 	[Export] public float HeadphonesBeatRate { get; set; } = 2f;
-	[Export] public Color HeadphonesColor { get; set; } = new(0.2f, 0.21f, 0.24f);
-	[Export] public Color HeadphonesCushionColor { get; set; } = new(0.38f, 0.4f, 0.45f);
+	/// <summary>How far the head nods to the beat while grooving, in body radii.</summary>
+	[Export] public float GrooveNod { get; set; } = 0.035f;
+	/// <summary>Soft off-white with a light grey rim and cushions, so it reads on dark and light backgrounds.</summary>
+	[Export] public Color HeadphonesColor { get; set; } = new(0.96f, 0.96f, 0.95f);
+	[Export] public Color HeadphonesRimColor { get; set; } = new(0.68f, 0.7f, 0.74f);
+	[Export] public Color HeadphonesCushionColor { get; set; } = new(0.84f, 0.85f, 0.88f);
 
 	[ExportGroup("Skate glow")]
 	/// <summary>Length of the glow streak behind the skates at full speed, in body radii.</summary>
@@ -114,8 +114,6 @@ public partial class FrogView : PetView
 	private bool _wasAirborne;
 	/// <summary>0..1, eased toward 1 while the headphones should be on and 0 otherwise.</summary>
 	private float _phones;
-	private bool _phonesWanted;
-	private float _phonesTimer = -1f;
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
@@ -204,7 +202,9 @@ public partial class FrogView : PetView
 
 		// Upper body (head, torso, arms): bobs down on each push, leans into speed, tilts while held.
 		var hip = new Vector2(0f, 0.58f * r);
-		float bob = (0.05f * Mathf.Abs(stride) * push + (resting ? 0.05f : 0f) + 0.04f * cast) * r;
+		// Grooving: a gentle nod on every beat, faded in and out with the headphones.
+		float nod = GrooveNod * Headphones * Mathf.Max(0f, Mathf.Sin(_time * HeadphonesBeatRate * Mathf.Tau));
+		float bob = (0.05f * Mathf.Abs(stride) * push + (resting ? 0.05f : 0f) + 0.04f * cast + nod) * r;
 		float tilt = 0.1f * push + 0.04f * stride * push - 0.12f * cast + (held ? 0.35f * _dangle : 0f) + (air ? -0.06f : 0f);
 		Transform2D upper = new Transform2D(0f, hip) * Transform2D.Identity.Rotated(tilt) * new Transform2D(0f, new Vector2(0f, bob) - hip);
 
@@ -258,29 +258,16 @@ public partial class FrogView : PetView
 	}
 
 	/// <summary>
-	/// Now and then the frog puts headphones on for a few seconds. Purely cosmetic, so the timing lives in
-	/// the view like blinking. Being picked up takes them off. The 0..1 amount is eased, so putting them on
-	/// and taking them off are both smooth.
+	/// Headphones go on while the logic says the pet is grooving (it also cruises slowly then). The 0..1
+	/// amount is eased, so putting them on and taking them off are both smooth.
 	/// </summary>
 	private void StepHeadphones(in PetSnapshot snapshot, float dt)
 	{
-		if (_phonesTimer < 0f)
-		{
-			_phonesTimer = RandomIn(HeadphonesInterval);
-		}
-		_phonesTimer -= dt;
-		if (_phonesTimer <= 0f)
-		{
-			_phonesWanted = !_phonesWanted;
-			_phonesTimer = _phonesWanted ? RandomIn(HeadphonesDuration) : RandomIn(HeadphonesInterval);
-		}
-		bool on = _phonesWanted && snapshot.Locomotion != Locomotion.Dragged;
+		bool on = snapshot.Grooving && snapshot.Locomotion != Locomotion.Dragged;
 		float step = HeadphonesTransition > 0f ? dt / HeadphonesTransition : 1f;
 		_phones = Mathf.MoveToward(_phones, on ? 1f : 0f, step);
 		Headphones = Mathf.SmoothStep(0f, 1f, _phones);
 	}
-
-	private float RandomIn(Vector2 range) => range.X + (float)_random.NextDouble() * Mathf.Max(0f, range.Y - range.X);
 
 	/// <summary>A band over the head and a cup on each side; they drop in from above as they go on.</summary>
 	private void DrawHeadphones(float r)
@@ -293,13 +280,17 @@ public partial class FrogView : PetView
 		float beat = amount >= 0.999f ? Mathf.Max(0f, Mathf.Sin(_time * HeadphonesBeatRate * Mathf.Tau)) : 0f;
 		var lift = new Vector2(0f, -0.7f * r * (1f - amount) + 0.015f * r * beat);
 		Color band = Fade(HeadphonesColor, amount);
+		Color rim = Fade(HeadphonesRimColor, amount);
 		Color cushion = Fade(HeadphonesCushionColor, amount);
 		var center = new Vector2(0.02f * r, -0.35f * r) + lift;
+		float o = 0.025f * r;
+		DrawArc(center, 0.72f * r, Mathf.Pi + 0.12f, Mathf.Tau - 0.12f, 24, rim, 0.09f * r + 2f * o, true);
 		DrawArc(center, 0.72f * r, Mathf.Pi + 0.12f, Mathf.Tau - 0.12f, 24, band, 0.09f * r, true);
 		float pulse = 1f + 0.08f * beat;
 		for (int side = -1; side <= 1; side += 2)
 		{
 			var cup = new Vector2(0.7f * r * side + 0.02f * r, -0.33f * r) + lift;
+			Ellipse(cup, new Vector2(0.13f, 0.2f) * r * pulse + new Vector2(o, o), rim);
 			Ellipse(cup, new Vector2(0.13f, 0.2f) * r * pulse, band);
 			Ellipse(cup + new Vector2(-0.03f * r * side, 0f), new Vector2(0.06f, 0.13f) * r * pulse, cushion);
 		}

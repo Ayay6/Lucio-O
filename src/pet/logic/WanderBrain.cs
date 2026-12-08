@@ -30,6 +30,8 @@ public sealed class WanderBrain
 	private float _zigzagCooldown;
 	private float _untilModeSwitch;
 	private float _restFor;
+	private float _untilGroove;
+	private float _grooveFor;
 
 	public WanderBrain(MotionTuning tuning, int seed)
 	{
@@ -39,6 +41,40 @@ public sealed class WanderBrain
 		_untilReverse = Pick(_t.ReverseInterval);
 		_untilSpeedChange = Pick(_t.SpeedChangeInterval);
 		_untilModeSwitch = Pick(_t.ModeSwitchInterval);
+		_untilGroove = Pick(_t.GrooveInterval);
+	}
+
+	/// <summary>Listening to music with headphones on: cruising slowly, no jumps, turns or zigzags.</summary>
+	public bool IsGrooving => _grooveFor > 0f;
+
+	/// <summary>Being picked up (or anything else that interrupts) ends a groove; the next one waits a full interval.</summary>
+	public void EndGroove()
+	{
+		_grooveFor = 0f;
+		_untilGroove = Pick(_t.GrooveInterval);
+	}
+
+	/// <summary>Starts and ends grooves on a timer. Runs only while riding, so a groove never starts mid-air.</summary>
+	private void StepGroove(bool onSurface, float dt)
+	{
+		if (_grooveFor > 0f)
+		{
+			_grooveFor -= dt;
+			if (_grooveFor <= 0f)
+			{
+				EndGroove();
+			}
+			return;
+		}
+		if (!onSurface || _hopsLeft > 0)
+		{
+			return;
+		}
+		_untilGroove -= dt;
+		if (_untilGroove <= 0f)
+		{
+			_grooveFor = Pick(_t.GrooveDuration);
+		}
 	}
 
 	/// <summary>True when it is time to flip between speed and heal on its own.</summary>
@@ -61,6 +97,8 @@ public sealed class WanderBrain
 	/// <summary>Sit still for a while (after being put down): no riding, jumps, turns or zigzags.</summary>
 	public void BeginRest(PetBody body)
 	{
+		EndGroove();
+		body.GrooveSpeedFactor = 1f;
 		_restFor = Pick(_t.RestAfterDrop);
 		_hopsLeft = 0;
 		body.Resting = true;
@@ -85,6 +123,15 @@ public sealed class WanderBrain
 				return null;
 			}
 			EndRest(body);
+		}
+
+		StepGroove(canJump, dt);
+		body.GrooveSpeedFactor = IsGrooving ? _t.GrooveSpeedFactor : 1f;
+		if (IsGrooving)
+		{
+			// Enjoying the music: no turns, jumps or zigzags until the song is over.
+			_wasOnSideWall = body.OnSideWall;
+			return null;
 		}
 
 		_untilReverse -= dt;
