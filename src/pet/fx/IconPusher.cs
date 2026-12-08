@@ -57,6 +57,8 @@ public partial class IconPusher : Node
 	/// for explorer; all 38 icons at once kept it busy for 15 s and stalled the pet for 2.
 	/// </summary>
 	[Export] public int UltMaxIcons { get; set; } = 12;
+	/// <summary>A push that would land on another icon is shortened in steps of this many px until it does not.</summary>
+	[Export] public float PushRoomStep { get; set; } = 8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -72,6 +74,8 @@ public partial class IconPusher : Node
 	private readonly List<bool> _hit = new();
 	/// <summary>The icons' bounds for picking the ultimate's nearest ones; kept so the pick does not allocate a list.</summary>
 	private readonly List<Rect2> _barrierBounds = new();
+	/// <summary>Where each read icon is or is being pushed to, so a push never lands on another icon.</summary>
+	private readonly List<Rect2> _occupied = new();
 	/// <summary>Icons sliding right now, by list index, and where each one lands.</summary>
 	private readonly Dictionary<int, Vector2> _sliding = new();
 	private PetController? _pet;
@@ -301,9 +305,11 @@ public partial class IconPusher : Node
 			}
 		}
 		_hit.Clear();
+		_occupied.Clear();
 		for (int i = 0; i < _icons.Count; i++)
 		{
 			_hit.Add(false);
+			_occupied.Add(_icons[i].Bounds);
 		}
 		bool any = _icons.Count > 0;
 		if (_readForBarrier)
@@ -347,7 +353,7 @@ public partial class IconPusher : Node
 				continue;
 			}
 			_hit[i] = true;
-			Vector2 shift = SoundBarrier.Shift(origin, icon.Bounds, UltPushDistance, _screen);
+			Vector2 shift = PushRoom.Fit(icon.Bounds, SoundBarrier.Shift(origin, icon.Bounds, UltPushDistance, _screen), _occupied, i, PushRoomStep);
 			// A skill slide still running for this icon is replaced by the barrier's (the animator takes over).
 			if (shift.LengthSquared() < 1f
 				|| !_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, UltSlideDuration))
@@ -355,6 +361,7 @@ public partial class IconPusher : Node
 				continue;
 			}
 			_sliding[icon.Index] = icon.Position + shift;
+			_occupied[i] = new Rect2(icon.Bounds.Position + shift, icon.Bounds.Size);
 			if (_log)
 			{
 				GD.Print($"[icons] barrier push #{icon.Index} at {icon.Bounds.GetCenter()} by {shift}");
@@ -427,13 +434,14 @@ public partial class IconPusher : Node
 			Vector2 shift = front.Direction * PushDistance * strength * multiplier;
 			// Keep the whole icon on screen.
 			Vector2 bounds = (icon.Bounds.Position + shift).Clamp(_screen.Position, _screen.End - icon.Bounds.Size);
-			shift = bounds - icon.Bounds.Position;
+			shift = PushRoom.Fit(icon.Bounds, bounds - icon.Bounds.Position, _occupied, i, PushRoomStep);
 			if (shift.LengthSquared() < 1f || _sliding.ContainsKey(icon.Index)
 				|| !_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, SlideDuration))
 			{
 				continue;
 			}
 			_sliding[icon.Index] = icon.Position + shift;
+			_occupied[i] = new Rect2(icon.Bounds.Position + shift, icon.Bounds.Size);
 			IconsPushed?.Invoke(1);
 			if (_log)
 			{
