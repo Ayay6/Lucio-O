@@ -210,6 +210,14 @@ state machine class).
   Decorative only; 8 pooled notes, premultiplied colors, no per-frame allocation. `Burst(n)` starts one
   on demand. Hidden and paused with the pet
 
+- **Headphones** (FrogView, cosmetic like blinking): every 20-40 s (`HeadphonesInterval`) the frog puts
+  headphones on for 6-10 s (`HeadphonesDuration`): a dark band and two cups that drop in from above,
+  eased over `HeadphonesTransition` (0.4 s) both ways; being picked up takes them off. While fully on,
+  the cups pulse to `HeadphonesBeatRate` (2 Hz) and NoteLayer pops a small vibrating note out of one ear
+  and then the other every 0.5 s. `PetView.Headphones` (0..1) and `Left/RightEarPosition` are how the
+  effect layer knows; art without headphones leaves them at 0. Body colors stay fixed: the headphones
+  are neutral grey, not the mode color
+
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 
 - On every `SkillCast`: read the desktop icons (explorer's SysListView32, positions read through a

@@ -30,6 +30,16 @@ public partial class NoteLayer : Node2D
 	[Export] public float NoteAlpha { get; set; } = 0.9f;
 	[Export] public Color NoteColor { get; set; } = new(0.97f, 0.97f, 0.92f);
 
+	[ExportGroup("With headphones on")]
+	/// <summary>Seconds between the small notes that pop out at the ears, alternating sides, while the pet wears headphones.</summary>
+	[Export] public float EarNoteInterval { get; set; } = 0.5f;
+	[Export] public float EarNoteLifetime { get; set; } = 1.2f;
+	/// <summary>Ear notes are this much smaller, rise this many body radii, and shake this much (body radii) at this rate (1/s).</summary>
+	[Export] public float EarNoteScale { get; set; } = 0.75f;
+	[Export] public float EarNoteRise { get; set; } = 0.9f;
+	[Export] public float EarNoteShake { get; set; } = 0.04f;
+	[Export] public float EarNoteShakeRate { get; set; } = 9f;
+
 	private struct Note
 	{
 		public bool Alive;
@@ -39,15 +49,19 @@ public partial class NoteLayer : Node2D
 		public float Phase;
 		public float Side;
 		public bool Double;
+		/// <summary>A small note from the headphones: shorter, lower, and it vibrates to the beat.</summary>
+		public bool Ear;
 	}
 
 	private const int HeadPoints = 14;
-	private readonly Note[] _notes = new Note[8];
+	private readonly Note[] _notes = new Note[10];
 	private readonly Vector2[] _head = new Vector2[HeadPoints];
 	private readonly Random _random = new();
 	private PetView? _view;
 	private float _untilBurst;
 	private bool _drewLast;
+	private float _untilEarNote;
+	private bool _rightEar;
 
 	public override void _Ready()
 	{
@@ -93,6 +107,8 @@ public partial class NoteLayer : Node2D
 			Burst(NotesPerBurst);
 		}
 
+		StepEarNotes(dt);
+
 		bool any = false;
 		for (int i = 0; i < _notes.Length; i++)
 		{
@@ -108,7 +124,7 @@ public partial class NoteLayer : Node2D
 			{
 				note.Origin = _view.HeadTopPosition;
 			}
-			note.Alive = note.Age < NoteLifetime;
+			note.Alive = note.Age < (note.Ear ? EarNoteLifetime : NoteLifetime);
 			any |= note.Alive;
 		}
 		if (any || _drewLast)
@@ -132,14 +148,16 @@ public partial class NoteLayer : Node2D
 			{
 				continue;
 			}
-			float t = note.Age / NoteLifetime;
+			float t = note.Age / (note.Ear ? EarNoteLifetime : NoteLifetime);
 			float rise = 1f - (1f - t) * (1f - t);
 			float sway = Mathf.Sin(note.Phase + note.Age * NoteSwayRate * Mathf.Tau);
-			Vector2 position = note.Origin + new Vector2(note.Side * 0.2f * r * rise + NoteSway * r * sway * rise, -NoteRise * r * rise);
+			Vector2 position = note.Ear
+				? note.Origin + new Vector2(note.Side * 0.35f * r * rise + EarNoteShake * r * Mathf.Sin(note.Age * EarNoteShakeRate * Mathf.Tau), -EarNoteRise * r * rise)
+				: note.Origin + new Vector2(note.Side * 0.2f * r * rise + NoteSway * r * sway * rise, -NoteRise * r * rise);
 			float fadeIn = NoteFadeIn > 0f ? Mathf.SmoothStep(0f, 1f, t / NoteFadeIn) : 1f;
 			float alpha = NoteAlpha * fadeIn * Mathf.Pow(1f - t, NoteFadePower);
 			// A small pop as it appears.
-			float size = NoteSize * r * Mathf.Lerp(0.7f, 1f, Mathf.SmoothStep(0f, 1f, t / 0.2f));
+			float size = NoteSize * r * (note.Ear ? EarNoteScale : 1f) * Mathf.Lerp(0.7f, 1f, Mathf.SmoothStep(0f, 1f, t / 0.2f));
 			DrawSetTransform(position, 0.25f * sway, Vector2.One);
 			DrawGlyph(size, note.Double, Premultiplied(alpha));
 		}
@@ -182,6 +200,38 @@ public partial class NoteLayer : Node2D
 	{
 		float a = Mathf.Clamp(alpha, 0f, 1f);
 		return new Color(NoteColor.R * a, NoteColor.G * a, NoteColor.B * a, a);
+	}
+
+	/// <summary>While the pet wears its headphones, a small note pops out at one ear and then the other.</summary>
+	private void StepEarNotes(float dt)
+	{
+		if (_view is null || _view.Headphones < 0.999f)
+		{
+			_untilEarNote = 0f;
+			return;
+		}
+		_untilEarNote -= dt;
+		if (_untilEarNote > 0f)
+		{
+			return;
+		}
+		_untilEarNote = EarNoteInterval;
+		int slot = FreeSlot();
+		if (slot < 0)
+		{
+			return;
+		}
+		_rightEar = !_rightEar;
+		_notes[slot] = new Note
+		{
+			Alive = true,
+			Age = 0f,
+			Origin = _rightEar ? _view.RightEarPosition : _view.LeftEarPosition,
+			Phase = (float)_random.NextDouble() * Mathf.Tau,
+			Side = _rightEar ? 1f : -1f,
+			Double = _random.Next(4) == 0,
+			Ear = true,
+		};
 	}
 
 	private int FreeSlot()

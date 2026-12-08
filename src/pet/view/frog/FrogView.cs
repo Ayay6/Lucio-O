@@ -71,6 +71,18 @@ public partial class FrogView : PetView
 	[Export] public Vector2 AirAimRange { get; set; } = new(0.35f, 1.2f);
 	[Export] public float AimRate { get; set; } = 10f;
 
+	[ExportGroup("Headphones")]
+	/// <summary>Seconds between putting the headphones on, picked at random in this range.</summary>
+	[Export] public Vector2 HeadphonesInterval { get; set; } = new(20f, 40f);
+	/// <summary>Seconds the headphones stay on, picked at random in this range.</summary>
+	[Export] public Vector2 HeadphonesDuration { get; set; } = new(6f, 10f);
+	/// <summary>Seconds to put them on or take them off (eased both ways).</summary>
+	[Export] public float HeadphonesTransition { get; set; } = 0.4f;
+	/// <summary>Beats per second the cups pulse to while on.</summary>
+	[Export] public float HeadphonesBeatRate { get; set; } = 2f;
+	[Export] public Color HeadphonesColor { get; set; } = new(0.2f, 0.21f, 0.24f);
+	[Export] public Color HeadphonesCushionColor { get; set; } = new(0.38f, 0.4f, 0.45f);
+
 	[ExportGroup("Skate glow")]
 	/// <summary>Length of the glow streak behind the skates at full speed, in body radii.</summary>
 	[Export] public float GlowTrailLength { get; set; } = 1.4f;
@@ -100,11 +112,16 @@ public partial class FrogView : PetView
 	private float _aim;
 	private float _aimTarget;
 	private bool _wasAirborne;
+	/// <summary>0..1, eased toward 1 while the headphones should be on and 0 otherwise.</summary>
+	private float _phones;
+	private bool _phonesWanted;
+	private float _phonesTimer = -1f;
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
 	/// <summary>Just above the crown, between the eyes.</summary>
 	protected override Vector2 HeadTopLocal => new(0f, -0.8f * BodyRadius);
+	protected override Vector2 EarLocal => new(0.7f * BodyRadius, -0.35f * BodyRadius);
 
 	public override void _Ready()
 	{
@@ -155,6 +172,7 @@ public partial class FrogView : PetView
 		}
 		_wasAirborne = airborne;
 		_aim = Smoothing.ExpDecay(_aim, _aimTarget, AimRate, dt);
+		StepHeadphones(snapshot, dt);
 
 		QueueRedraw();
 	}
@@ -233,10 +251,62 @@ public partial class FrogView : PetView
 		DrawSetTransformMatrix(figure * upper);
 		DrawBody(r);
 		DrawFace(r, air, held, resting, cast);
+		DrawHeadphones(r);
 		DrawSpeakerArm(r, cast, held, figure, upper, tilt);
 
 		DrawSetTransformMatrix(Transform2D.Identity);
 	}
+
+	/// <summary>
+	/// Now and then the frog puts headphones on for a few seconds. Purely cosmetic, so the timing lives in
+	/// the view like blinking. Being picked up takes them off. The 0..1 amount is eased, so putting them on
+	/// and taking them off are both smooth.
+	/// </summary>
+	private void StepHeadphones(in PetSnapshot snapshot, float dt)
+	{
+		if (_phonesTimer < 0f)
+		{
+			_phonesTimer = RandomIn(HeadphonesInterval);
+		}
+		_phonesTimer -= dt;
+		if (_phonesTimer <= 0f)
+		{
+			_phonesWanted = !_phonesWanted;
+			_phonesTimer = _phonesWanted ? RandomIn(HeadphonesDuration) : RandomIn(HeadphonesInterval);
+		}
+		bool on = _phonesWanted && snapshot.Locomotion != Locomotion.Dragged;
+		float step = HeadphonesTransition > 0f ? dt / HeadphonesTransition : 1f;
+		_phones = Mathf.MoveToward(_phones, on ? 1f : 0f, step);
+		Headphones = Mathf.SmoothStep(0f, 1f, _phones);
+	}
+
+	private float RandomIn(Vector2 range) => range.X + (float)_random.NextDouble() * Mathf.Max(0f, range.Y - range.X);
+
+	/// <summary>A band over the head and a cup on each side; they drop in from above as they go on.</summary>
+	private void DrawHeadphones(float r)
+	{
+		float amount = Headphones;
+		if (amount <= 0.001f)
+		{
+			return;
+		}
+		float beat = amount >= 0.999f ? Mathf.Max(0f, Mathf.Sin(_time * HeadphonesBeatRate * Mathf.Tau)) : 0f;
+		var lift = new Vector2(0f, -0.7f * r * (1f - amount) + 0.015f * r * beat);
+		Color band = Fade(HeadphonesColor, amount);
+		Color cushion = Fade(HeadphonesCushionColor, amount);
+		var center = new Vector2(0.02f * r, -0.35f * r) + lift;
+		DrawArc(center, 0.72f * r, Mathf.Pi + 0.12f, Mathf.Tau - 0.12f, 24, band, 0.09f * r, true);
+		float pulse = 1f + 0.08f * beat;
+		for (int side = -1; side <= 1; side += 2)
+		{
+			var cup = new Vector2(0.7f * r * side + 0.02f * r, -0.33f * r) + lift;
+			Ellipse(cup, new Vector2(0.13f, 0.2f) * r * pulse, band);
+			Ellipse(cup + new Vector2(-0.03f * r * side, 0f), new Vector2(0.06f, 0.13f) * r * pulse, cushion);
+		}
+	}
+
+	/// <summary>Premultiplied, for the PremultAlpha material.</summary>
+	private static Color Fade(Color color, float alpha) => new(color.R * alpha, color.G * alpha, color.B * alpha, alpha);
 
 	private void DrawBody(float r)
 	{
