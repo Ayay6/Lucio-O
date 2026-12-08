@@ -207,8 +207,10 @@ state machine class).
 - **Sound barrier** (on `UltCast`): one full ring, always green (`BarrierColor`) whatever the mode, grows at
   `BarrierSpeed` from the speaker's position at the moment of casting. Unlike the skill waves its origin
   stays put, so the ring reads as a shockwave rather than a spray. Two fainter echo rings follow behind
-  the front; it ends once the echoes have left the window (`SoundBarrier.CoverRadius`, core). Tuned in
-  the "Sound barrier (ultimate)" export group
+  the front; it ends once the echoes have left the window (`SoundBarrier.CoverRadius`, core). It fades
+  like the skill waves, for one visual style: a quick soft fade-in, then fading as (1 - t)^1.6 and
+  thinning to 55% as it crosses the screen (`BarrierFadeIn`, `BarrierFadePower`, `BarrierTaper`),
+  premultiplied for the PremultAlpha material. Tuned in the "Sound barrier (ultimate)" export group
 
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 
