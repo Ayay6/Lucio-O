@@ -15,37 +15,20 @@ public class PushUndoTests
 	});
 
 	[Fact]
-	public void PutsBackAnIconThePetPushed()
+	public void PutsEveryMovedIconBackWhoeverMovedIt()
 	{
-		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 300, 10), new(@"C:\Desk\b.txt", "b", 100, 10) };
-		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\a.txt" });
+		// a was pushed by the pet, b was dragged by the user or re-flowed by explorer: both go back.
+		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 300, 10), new(@"C:\Desk\b.txt", "b", 500, 500) };
+		var plan = PushUndo.Plan(Startup, current);
 
-		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\a.txt", "a", 10, 10) }, plan);
-	}
-
-	[Fact]
-	public void LeavesIconsThePetNeverPushed()
-	{
-		// b was moved by the user only: not the pet's doing, so it stays.
-		var current = new List<IconPlacement> { new(@"C:\Desk\b.txt", "b", 500, 500) };
-		Assert.Empty(PushUndo.Plan(Startup, current, Array.Empty<string>()));
-	}
-
-	[Fact]
-	public void PutsBackAPushedIconThatMovedAgainAfterThePush()
-	{
-		// Explorer re-flows icons that pile up at the screen edge, so a pushed icon is often not where the pet left it.
-		var current = new List<IconPlacement> { new(@"C:\Desk\a.txt", "a", 600, 400) };
-		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\a.txt" });
-
-		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\a.txt", "a", 10, 10) }, plan);
+		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\a.txt", "a", 10, 10), new IconPlacement(@"C:\Desk\b.txt", "b", 100, 10) }, plan);
 	}
 
 	[Fact]
 	public void LeavesIconsAddedSinceStartup()
 	{
 		var current = new List<IconPlacement> { new(@"C:\Desk\new.txt", "new", 300, 10) };
-		Assert.Empty(PushUndo.Plan(Startup, current, new[] { @"C:\Desk\new.txt" }));
+		Assert.Empty(PushUndo.Plan(Startup, current));
 	}
 
 	[Fact]
@@ -56,8 +39,6 @@ public class PushUndoTests
 			new(@"C:\Desk\b.txt", "b", 100, 10),
 			new(@"c:\desk\C.TXT", "c", 250, 60),
 		};
-		var plan = PushUndo.Plan(Startup, current, new[] { @"C:\Desk\b.txt", @"C:\Desk\c.txt" });
-
-		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\c.txt", "c", 200, 10) }, plan);
+		Assert.Equal(new[] { new IconPlacement(@"C:\Desk\c.txt", "c", 200, 10) }, PushUndo.Plan(Startup, current));
 	}
 }

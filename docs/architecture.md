@@ -232,13 +232,13 @@ state machine class).
   keeps the layout after a refresh. Icons created since the snapshot are not moved; pushes still sliding
   are dropped first. A native message reports how many were placed and how many no longer exist
 - **Restore icons on quit** (menu check item, default on, saved in `user://settings.cfg` by
-  `src/ui/UserSettings.cs`): when the user picks Quit, `IconPusher.UndoPushes` puts back every icon the
-  pet pushed this run, to where this run's startup snapshot has them, even if it moved again after the push.
-  Every finished push records the icon's parsing name (`DesktopIcons.ReadPlacement`); pushes still sliding
-  are finished first. `PushUndo.Plan` (src/core, unit tested) skips only icons not in the startup snapshot
-  and icons already home. It used to also skip icons more than a few px from where the pet left them, as
-  "moved by the user", but explorer itself re-flows pushed icons that pile up at the screen edge (and snaps
-  them with "Align icons to grid"), so that test left many pushed icons out of place. The rest go back in one `DesktopIcons.Restore` call. Only the menu's Quit does this;
+  `src/ui/UserSettings.cs`): when the user picks Quit and the pet pushed anything this run,
+  `IconPusher.UndoPushes` puts the **whole desktop** back as this run's startup snapshot has it, icons the
+  user dragged during the run included; pushes still sliding are finished first. `PushUndo.Plan` (src/core,
+  unit tested) skips only icons not in the startup snapshot (created during the run) and icons already home;
+  the rest go back in one `DesktopIcons.Restore` call. Putting back only the icons the pet pushed was tried
+  first: explorer un-overlaps and re-flows icons by itself, so icons the pet never touched moved too and
+  stayed out of place, and users expect the desktop they started with. Only the menu's Quit does this;
   killing the process does not (the snapshots and the restore menu still cover that)
 - Every SendMessage has a timeout, so a hung explorer never hangs the pet
 - **Nothing waits on explorer during a pet frame.** Each cross-process message is fast (about 0.05 ms)

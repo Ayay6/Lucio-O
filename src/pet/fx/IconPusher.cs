@@ -166,9 +166,9 @@ public partial class IconPusher : Node
 	}
 
 	/// <summary>
-	/// Puts back the icons the pet pushed this run, to where this run's startup snapshot has them, even
-	/// if they moved again since (see <see cref="PushUndo"/>). Pushes still sliding are finished first so
-	/// they count too. Returns how many icons were put back, or null if the desktop could not be read.
+	/// Puts the whole desktop back as this run's startup snapshot has it (see <see cref="PushUndo"/>), icons
+	/// the user dragged included; does nothing if the pet pushed nothing this run. Pushes still sliding are
+	/// finished first. Returns how many icons were put back, or null if the desktop could not be read.
 	/// </summary>
 	public int? UndoPushes()
 	{
@@ -194,7 +194,7 @@ public partial class IconPusher : Node
 		{
 			return null;
 		}
-		List<IconPlacement> plan = PushUndo.Plan(_startup, current, _pushedTo.Keys);
+		List<IconPlacement> plan = PushUndo.Plan(_startup, current);
 		if (plan.Count == 0)
 		{
 			return 0;
