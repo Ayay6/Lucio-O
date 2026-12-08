@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using LucioO.Core;
+using LucioO.Pet.Logic;
 
 namespace LucioO.Ui;
 
@@ -18,6 +19,8 @@ public partial class PetMenu : Node
 	private const int QuitId = 3;
 	private const int AutoUltId = 4;
 	private const int RestoreOnQuitId = 6;
+	private const int DynamicId = 7;
+	private const int CompanionId = 8;
 	private const int LanguageAutoId = 200;
 	private const int LanguageChineseId = 201;
 	private const int LanguageEnglishId = 202;
@@ -35,6 +38,8 @@ public partial class PetMenu : Node
 	public event Action<bool>? HiddenChanged;
 	/// <summary>Argument: true when the ultimate should fire on its own once charged.</summary>
 	public event Action<bool>? AutoUltChanged;
+	/// <summary>The user picked Dynamic or Companion.</summary>
+	public event Action<PlayStyle>? PlayStyleChanged;
 	public event Action? QuitRequested;
 	/// <summary>Argument: true when the icons the pet pushed should be put back on quit.</summary>
 	public event Action<bool>? RestoreOnQuitChanged;
@@ -64,6 +69,9 @@ public partial class PetMenu : Node
 		_restoreMenu = new PopupMenu { Name = "Restore", PreferNativeMenu = true };
 		_restoreMenu.IdPressed += OnRestorePressed;
 		_menu.AddChild(_restoreMenu);
+		_menu.AddRadioCheckItem("", DynamicId);
+		_menu.AddRadioCheckItem("", CompanionId);
+		_menu.AddSeparator();
 		_restoreItem = _menu.ItemCount;
 		_menu.AddSubmenuNodeItem("", _restoreMenu);
 		_menu.AddCheckItem("", RestoreOnQuitId);
@@ -86,6 +94,7 @@ public partial class PetMenu : Node
 		_menu.IdPressed += OnIdPressed;
 		AddChild(_menu);
 		ApplyText();
+		ShowPlayStyle(PlayStyle.Dynamic);
 
 		_tray = new StatusIndicator
 		{
@@ -108,6 +117,8 @@ public partial class PetMenu : Node
 	/// <summary>Writes every label in the current language and ticks the chosen language.</summary>
 	private void ApplyText()
 	{
+		SetText(_menu, DynamicId, MenuText.DynamicMode);
+		SetText(_menu, CompanionId, MenuText.CompanionMode);
 		_menu.SetItemText(_restoreItem, MenuText.RestoreDesktopIcons);
 		SetText(_menu, RestoreOnQuitId, MenuText.RestoreOnQuit);
 		SetText(_menu, PauseId, MenuText.PausePushing);
@@ -121,6 +132,19 @@ public partial class PetMenu : Node
 		_languageMenu.SetItemChecked(_languageMenu.GetItemIndex(LanguageAutoId), MenuText.Choice == MenuLanguageChoice.Auto);
 		_languageMenu.SetItemChecked(_languageMenu.GetItemIndex(LanguageChineseId), MenuText.Choice == MenuLanguageChoice.Chinese);
 		_languageMenu.SetItemChecked(_languageMenu.GetItemIndex(LanguageEnglishId), MenuText.Choice == MenuLanguageChoice.English);
+	}
+
+	/// <summary>
+	/// Ticks the current play style. Pushing and the ultimate do nothing in Companion mode, so their
+	/// items are greyed out there.
+	/// </summary>
+	public void ShowPlayStyle(PlayStyle style)
+	{
+		_menu.SetItemChecked(_menu.GetItemIndex(DynamicId), style == PlayStyle.Dynamic);
+		_menu.SetItemChecked(_menu.GetItemIndex(CompanionId), style == PlayStyle.Companion);
+		bool companion = style == PlayStyle.Companion;
+		_menu.SetItemDisabled(_menu.GetItemIndex(PauseId), companion);
+		_menu.SetItemDisabled(_menu.GetItemIndex(AutoUltId), companion);
 	}
 
 	private static void SetText(PopupMenu menu, int id, string text) => menu.SetItemText(menu.GetItemIndex(id), text);
@@ -202,6 +226,12 @@ public partial class PetMenu : Node
 				break;
 			case QuitId:
 				QuitRequested?.Invoke();
+				break;
+			case DynamicId:
+			case CompanionId:
+				PlayStyle style = id == CompanionId ? PlayStyle.Companion : PlayStyle.Dynamic;
+				ShowPlayStyle(style);
+				PlayStyleChanged?.Invoke(style);
 				break;
 			case RestoreOnQuitId:
 				RestoreOnQuitChanged?.Invoke(Toggle(RestoreOnQuitId));

@@ -36,9 +36,12 @@ public partial class PetController : Node
 	public PetSnapshot Snapshot { get; private set; }
 	public Locomotion Locomotion { get; private set; }
 	public PetMode Mode { get; private set; } = PetMode.Speed;
+	public PlayStyle PlayStyle { get; private set; } = PlayStyle.Dynamic;
 
 	private PetBody? _body;
 	private WanderBrain? _brain;
+	private CompanionBrain? _companion;
+	private Rect2 _room;
 	private Dictionary<Locomotion, ILocomotionState> _states = new();
 	private ILocomotionState? _state;
 	private Locomotion _beforeGrab;
@@ -71,6 +74,8 @@ public partial class PetController : Node
 		_body = new PetBody(t, world);
 		_body.PlaceOn(world.Room, world.Room.Project(new Vector2(room.GetCenter().X, room.End.Y)));
 		_brain = new WanderBrain(t, seed: (int)Time.GetTicksUsec());
+		_companion = new CompanionBrain(t);
+		_room = room;
 		_states = new Dictionary<Locomotion, ILocomotionState>
 		{
 			[Locomotion.WallRide] = new WallRideState(),
@@ -100,11 +105,51 @@ public partial class PetController : Node
 		{
 			return;
 		}
+		if (PlayStyle == PlayStyle.Companion)
+		{
+			// A little hop on the spot: lose the momentum first so it comes down where it was.
+			_body.SpeedAlongPath = 0f;
+			_body.Resting = false;
+			Jump(_body, JumpPlan.Plain);
+			return;
+		}
 		if (_brain.IsResting)
 		{
 			_brain.EndRest(_body);
 		}
 		Jump(_body, _brain.PlanForClick(_body));
+	}
+
+	/// <summary>
+	/// Switches between riding around (Dynamic) and keeping the user company at home (Companion). Takes
+	/// effect smoothly: Companion rides home through the normal acceleration and braking.
+	/// </summary>
+	public void SetPlayStyle(PlayStyle style)
+	{
+		if (_body is null || _brain is null || _companion is null || style == PlayStyle)
+		{
+			return;
+		}
+		PlayStyle = style;
+		if (style == PlayStyle.Companion)
+		{
+			if (_brain.IsResting)
+			{
+				_brain.EndRest(_body);
+			}
+			_restOnLanding = false;
+			_companion.Begin(_room);
+			if (_log)
+			{
+				GD.Print($"[companion] heading home from={_body.Position}");
+			}
+		}
+		else
+		{
+			_companion.End(_body);
+			// Don't spray the instant it sets off again.
+			_untilCast = RequireTuning().SkillInterval * 0.3f;
+		}
 	}
 
 	/// <summary>
@@ -196,23 +241,37 @@ public partial class PetController : Node
 		}
 
 		float dt = (float)delta;
-		if (_brain.ShouldSwitchMode(dt))
+		bool companion = PlayStyle == PlayStyle.Companion;
+		if (companion)
 		{
-			ToggleMode();
+			// No wandering, mode flips, casts or ultimate: it just goes home and stays.
+			bool wasSettled = _companion!.Settled;
+			_companion.Step(_body, IsOnSurface, dt);
+			if (_log && !wasSettled && _companion.Settled)
+			{
+				GD.Print($"[companion] settled at={_body.Position} surface={_body.Surface.Id} facing={_body.Facing}");
+			}
 		}
-		if (_brain.Step(_body, IsOnSurface, dt) is { } plan)
+		else
 		{
-			Jump(_body, plan);
-		}
+			if (_brain.ShouldSwitchMode(dt))
+			{
+				ToggleMode();
+			}
+			if (_brain.Step(_body, IsOnSurface, dt) is { } plan)
+			{
+				Jump(_body, plan);
+			}
 
-		// Waits (rather than skips) while resting or held, so a cast follows soon after it moves again.
-		_untilCast -= dt;
-		_sinceCast += dt;
-		if (_untilCast <= 0f && Locomotion != Locomotion.Dragged && !_brain.IsResting)
-		{
-			_untilCast = RequireTuning().SkillInterval;
-			_sinceCast = 0f;
-			SkillCast?.Invoke(Mode);
+			// Waits (rather than skips) while resting or held, so a cast follows soon after it moves again.
+			_untilCast -= dt;
+			_sinceCast += dt;
+			if (_untilCast <= 0f && Locomotion != Locomotion.Dragged && !_brain.IsResting)
+			{
+				_untilCast = RequireTuning().SkillInterval;
+				_sinceCast = 0f;
+				SkillCast?.Invoke(Mode);
+			}
 		}
 
 		if (_state.Step(_body, dt) is { } next)
@@ -224,7 +283,14 @@ public partial class PetController : Node
 				if (_restOnLanding)
 				{
 					_restOnLanding = false;
-					_brain.BeginRest(_body);
+					if (companion)
+					{
+						_companion!.NotifyDropped(_body);
+					}
+					else
+					{
+						_brain.BeginRest(_body);
+					}
 				}
 				if (_log)
 				{
@@ -234,7 +300,10 @@ public partial class PetController : Node
 			}
 		}
 
-		StepUlt(dt);
+		if (!companion)
+		{
+			StepUlt(dt);
+		}
 
 		_body.SquashStep(dt);
 		MotionTuning tuning = RequireTuning();
@@ -242,6 +311,7 @@ public partial class PetController : Node
 		{
 			UltCharge = _ult.Charge,
 			UltWindUp = _ult.WindUpProgress(tuning.UltWindUpSeconds),
+			PlayStyle = PlayStyle,
 		};
 		Ticked?.Invoke(Snapshot);
 	}

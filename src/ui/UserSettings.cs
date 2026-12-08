@@ -1,5 +1,6 @@
 using Godot;
 using LucioO.Core;
+using LucioO.Pet.Logic;
 
 namespace LucioO.Ui;
 
@@ -14,6 +15,7 @@ public static class UserSettings
 	private const string RestoreOnQuitKey = "restore_icons_on_quit";
 
 	private const string LanguageKey = "language";
+	private const string PlayStyleKey = "play_style";
 
 	/// <summary>Put the icons the pet pushed back when quitting from the menu. Default on.</summary>
 	public static bool RestoreOnQuit
@@ -27,6 +29,13 @@ public static class UserSettings
 	{
 		get => MenuLanguage.FromKey(Load().GetValue(Section, LanguageKey, "auto").AsString());
 		set => Save(LanguageKey, MenuLanguage.ToKey(value));
+	}
+
+	/// <summary>Dynamic (default) or Companion.</summary>
+	public static PlayStyle PlayStyle
+	{
+		get => Load().GetValue(Section, PlayStyleKey, "dynamic").AsString() == "companion" ? PlayStyle.Companion : PlayStyle.Dynamic;
+		set => Save(PlayStyleKey, value == PlayStyle.Companion ? "companion" : "dynamic");
 	}
 
 	private static void Save(string key, Variant value)

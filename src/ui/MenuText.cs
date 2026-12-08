@@ -25,6 +25,8 @@ public static class MenuText
 		}
 	}
 
+	public static string DynamicMode => Pick("Dynamic mode", "动感模式");
+	public static string CompanionMode => Pick("Companion mode", "陪伴模式");
 	public static string RestoreDesktopIcons => Pick("Restore desktop icons", "还原桌面图标");
 	public static string RestoreOnQuit => Pick("Restore icons on quit", "退出时还原图标");
 	public static string PausePushing => Pick("Pause icon pushing", "暂停推图标");

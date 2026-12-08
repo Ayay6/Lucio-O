@@ -125,4 +125,16 @@ public partial class MotionTuning : Resource
 	[Export] public Vector2 SpeedMultiplierRange { get; set; } = new(0.55f, 1.45f);
 	/// <summary>After the user drops or throws the pet, it sits still this long (s) once it lands.</summary>
 	[Export] public Vector2 RestAfterDrop { get; set; } = new(1f, 2f);
+
+	[ExportGroup("Companion")]
+	/// <summary>Home is on the floor this far (px) from the right edge of the usable area, about two icon columns.</summary>
+	[Export] public float CompanionHomeFromRight { get; set; } = 260f;
+	/// <summary>Riding speed on the way home, as a share of the cruise speed.</summary>
+	[Export] public float CompanionSpeedFactor { get; set; } = 0.75f;
+	/// <summary>Share of Braking planned for the stop at home, so it eases in rather than stopping hard.</summary>
+	[Export] public float CompanionArriveBraking { get; set; } = 0.55f;
+	/// <summary>Within this many px of home (and almost still) it counts as home.</summary>
+	[Export] public float CompanionArriveTolerance { get; set; } = 3f;
+	/// <summary>Put down elsewhere, it heads home after this many seconds; 0 = it stays where it was put.</summary>
+	[Export] public float CompanionReturnHomeAfter { get; set; } = 0f;
 }

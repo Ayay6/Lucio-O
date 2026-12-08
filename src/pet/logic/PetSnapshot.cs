@@ -17,6 +17,18 @@ public enum PetMode
 }
 
 /// <summary>
+/// How the pet behaves overall (picked in the menu); not to be confused with <see cref="PetMode"/>
+/// (speed / heal), which only changes its color and pace.
+/// </summary>
+public enum PlayStyle
+{
+	/// <summary>Rides the edges, jumps, sprays waves, pushes icons, charges the ultimate.</summary>
+	Dynamic,
+	/// <summary>Goes home to the floor near the bottom-right corner and keeps the user company there.</summary>
+	Companion,
+}
+
+/// <summary>
 /// Everything a view may know about the pet, produced once per physics tick. Views read this and
 /// never touch the logic, which is what lets art be swapped without changing motion code.
 /// </summary>
@@ -30,6 +42,7 @@ public enum PetMode
 /// <param name="Resting">Sitting still after being put down.</param>
 /// <param name="UltCharge">0..1, the ultimate's charge.</param>
 /// <param name="UltWindUp">0 normally; rises 0..1 during the short warning before the ultimate fires.</param>
+/// <param name="PlayStyle">Dynamic or Companion.</param>
 public readonly record struct PetSnapshot(
 	Vector2 Position,
 	Vector2 Velocity,
@@ -43,4 +56,5 @@ public readonly record struct PetSnapshot(
 	float SpeedRatio,
 	bool Resting,
 	float UltCharge = 0f,
-	float UltWindUp = 0f);
+	float UltWindUp = 0f,
+	PlayStyle PlayStyle = PlayStyle.Dynamic);

@@ -11,6 +11,7 @@ Main (Node2D)                       src/app/Main.tscn + Main.cs: composition roo
 │     ├── PetBody                   position, velocity, perimeter coordinate s, rotation, lean/squash springs
 │     ├── locomotion states         WallRide / Airborne / Landing / Dragged (later: Dodge)
 │     ├── WanderBrain               random timers: jump, turn around, change speed (intents only)
+│     ├── CompanionBrain            Companion play style: ride home and stay (intents only)
 │     └── mode (step 8)             Speed / Heal (orthogonal to the locomotion states)
 ├── PetView (Node2D)                FrogView : PetView (the base class handles interpolation + clickable region)
 ├── PetInput (Node)                 src/pet/input/PetInput.cs
@@ -173,6 +174,26 @@ state machine class).
   click → jump
 - The skill beat is a logic event, `PetController.SkillCast` (every `SkillInterval`): FxLayer sprays
   the waves and PetView's `OnSkillCast` plays the raise-the-speaker pose, in sync
+
+## 5d. Play styles: Dynamic and Companion
+
+`PetController.PlayStyle` (picked in the menu, saved as `play_style` in `user://settings.cfg`) is
+orthogonal to both locomotion and `PetMode`. Dynamic is everything above. Companion keeps the user
+company instead:
+
+- `CompanionBrain` replaces `WanderBrain`: no jumps, turns, zigzags, automatic mode flips, skill casts
+  or ultimate (the charge pauses where it is), so nothing is ever pushed
+- It rides home: the floor `CompanionHomeFromRight` (260 px) left of the usable area's right edge,
+  along the shorter way round the room at `CompanionSpeedFactor` of cruise speed. On a window it rides
+  toward home along the top, or down the side, until rounding the bottom corner drops it off
+- Arrival needs no snapping: `PetBody.SpeedLimit` is capped at `Homing.ArrivalSpeed` (v = sqrt(2ad),
+  with a = `CompanionArriveBraking` × Braking) for the distance left, so ordinary braking eases it to a
+  stop on the spot. There it rests (`PetBody.Resting`) facing the screen center
+- Put down on a floor or a window top it stays there (`CompanionReturnHomeAfter` > 0 sends it home
+  after that long); thrown onto a wall or the ceiling it heads home. A click is a small hop on the spot
+- Switching back to Dynamic lifts the caps and the pet sets off again; the first cast comes a little
+  later, as at startup
+- In the menu, "Pause icon pushing" and "Auto ultimate" are greyed out in Companion mode
 
 ## 5a. Ultimate charge (src/core/UltMeter.cs)
 

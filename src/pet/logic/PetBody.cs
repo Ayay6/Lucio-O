@@ -35,6 +35,8 @@ public sealed class PetBody
 	public float ModeSpeedFactor = 1f;
 	/// <summary>Resting: the ride target drops to zero, so the pet brakes to a stop where it is.</summary>
 	public bool Resting;
+	/// <summary>Cap on the riding speed (px/s); Companion mode lowers it near home so braking eases into the stop.</summary>
+	public float SpeedLimit = float.PositiveInfinity;
 
 	// World state
 	public Vector2 Position;
@@ -77,7 +79,7 @@ public sealed class PetBody
 		// Moving direction's vertical component: negative while climbing.
 		float slope = here.Tangent.Y * Direction;
 		float target = Resting ? 0f
-			: Direction * _t.CruiseSpeed * SpeedMultiplier * ModeSpeedFactor * (1f + _t.SlopeSpeedFactor * slope);
+			: Direction * Mathf.Min(_t.CruiseSpeed * SpeedMultiplier * ModeSpeedFactor * (1f + _t.SlopeSpeedFactor * slope), SpeedLimit);
 
 		bool speedingUp = SpeedAlongPath == 0f
 			|| (Mathf.Sign(target) == Mathf.Sign(SpeedAlongPath) && Mathf.Abs(target) > Mathf.Abs(SpeedAlongPath));
@@ -290,6 +292,16 @@ public sealed class PetBody
 		Position = here.Position + here.Normal;
 		Normal = Vector2.Zero;
 		SquashVelocity -= _t.JumpStretchImpulse;
+	}
+
+	/// <summary>Turns to face <paramref name="point"/> (e.g. the screen center when settling at home).</summary>
+	public void FaceToward(Vector2 point)
+	{
+		var localRight = new Vector2(-Normal.Y, Normal.X);
+		if (localRight != Vector2.Zero)
+		{
+			Facing = localRight.Dot(point - Position) >= 0f ? 1 : -1;
+		}
 	}
 
 	private void UpdateFacing()

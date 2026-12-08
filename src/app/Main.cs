@@ -78,6 +78,10 @@ public partial class Main : Node2D
 		_menu.RestoreRequested += OnRestoreRequested;
 		_menu.RestoreOnQuitChanged += OnRestoreOnQuitChanged;
 		_menu.SetRestoreOnQuit(UserSettings.RestoreOnQuit);
+		_menu.PlayStyleChanged += OnPlayStyleChanged;
+		PlayStyle style = UserSettings.PlayStyle;
+		_pet.SetPlayStyle(style);
+		_menu.ShowPlayStyle(style);
 		_windows.WindowsChanged += _pet.UpdateObstacles;
 		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
@@ -102,7 +106,14 @@ public partial class Main : Node2D
 		_menu.Opening -= OnMenuOpening;
 		_menu.RestoreRequested -= OnRestoreRequested;
 		_menu.RestoreOnQuitChanged -= OnRestoreOnQuitChanged;
+		_menu.PlayStyleChanged -= OnPlayStyleChanged;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
+	}
+
+	private void OnPlayStyleChanged(PlayStyle style)
+	{
+		_pet.SetPlayStyle(style);
+		UserSettings.PlayStyle = style;
 	}
 
 	private void OnGrabStarted(Vector2 cursor)
