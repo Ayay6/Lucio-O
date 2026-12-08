@@ -22,6 +22,7 @@ public partial class Main : Node2D
 	private PetInput _input = null!;
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
+	private DustLayer _dust = null!;
 	private IconPusher _iconPusher = null!;
 	private PetMenu _menu = null!;
 	/// <summary>Another pet is already running: this one does nothing and quits.</summary>
@@ -54,6 +55,7 @@ public partial class Main : Node2D
 		_input = GetNode<PetInput>("PetInput");
 		_windows = GetNode<WindowTracker>("WindowTracker");
 		_fx = GetNode<FxLayer>("FxLayer");
+		_dust = GetNode<DustLayer>("DustLayer");
 		_iconPusher = GetNode<IconPusher>("IconPusher");
 		_menu = GetNode<PetMenu>("PetMenu");
 
@@ -61,6 +63,7 @@ public partial class Main : Node2D
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
+		_dust.Bind(_pet, _view);
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 
@@ -203,9 +206,11 @@ public partial class Main : Node2D
 		_pet.ProcessMode = mode;
 		_view.ProcessMode = mode;
 		_fx.ProcessMode = mode;
+		_dust.ProcessMode = mode;
 		_input.ProcessMode = mode;
 		_view.Visible = !hidden;
 		_fx.Visible = !hidden;
+		_dust.Visible = !hidden;
 		if (hidden)
 		{
 			_window.ClearInteractiveRegion();

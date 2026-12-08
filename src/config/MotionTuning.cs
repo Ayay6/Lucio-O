@@ -144,4 +144,6 @@ public partial class MotionTuning : Resource
 	[Export] public float CompanionSitNormal { get; set; } = 0.7f;
 	/// <summary>Under an edge whose normal points this much down it lets go and drops.</summary>
 	[Export] public float CompanionLetGoNormal { get; set; } = 0.3f;
+	/// <summary>Landing after a drop of more than this share of the screen height raises a puff of dust.</summary>
+	[Export] public float CompanionDustDropShare { get; set; } = 0.5f;
 }

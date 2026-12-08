@@ -29,6 +29,8 @@ public partial class PetController : Node
 	public event Action<PetMode>? SkillCast;
 	/// <summary>The ultimate fires (its charge is full and the wind-up flash is over). Argument: the current mode.</summary>
 	public event Action<PetMode>? UltCast;
+	/// <summary>Companion mode landed after a long drop. Arguments: the feet (window-local), the surface normal.</summary>
+	public event Action<Vector2, Vector2>? DustLanding;
 
 	/// <summary>Fire the ultimate on its own when charged. Off: a full charge waits until this is turned back on.</summary>
 	public bool AutoUlt { get; set; } = true;
@@ -42,6 +44,8 @@ public partial class PetController : Node
 	private WanderBrain? _brain;
 	private CompanionBrain? _companion;
 	private Rect2 _room;
+	/// <summary>Height the current flight started from (window-local y), for the dust puff after a long drop.</summary>
+	private float _airborneFromY;
 	private Dictionary<Locomotion, ILocomotionState> _states = new();
 	private ILocomotionState? _state;
 	private Locomotion _beforeGrab;
@@ -307,6 +311,10 @@ public partial class PetController : Node
 					GD.Print($"[land] surface={_body.Surface.Id} normal={_body.Normal} at={_body.Position} impact={_body.LastImpactSpeed:F0}");
 				}
 				Landed?.Invoke(_body.LastImpactSpeed, _body.Normal);
+				if (companion && _body.Position.Y - _airborneFromY > RequireTuning().CompanionDustDropShare * _room.Size.Y)
+				{
+					DustLanding?.Invoke(_body.Position - _body.Normal * RequireTuning().BodyRadius, _body.Normal);
+				}
 			}
 		}
 
@@ -411,6 +419,10 @@ public partial class PetController : Node
 
 	private void ChangeState(Locomotion next)
 	{
+		if (next == Locomotion.Airborne && _body is not null)
+		{
+			_airborneFromY = _body.Position.Y;
+		}
 		Locomotion = next;
 		_state = _states[next];
 		_state.Enter(_body!);

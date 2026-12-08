@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://src/app/Main.cs" id="1_main"]
 [ext_resource type="Script" path="res://src/platform/DesktopWindow.cs" id="2_window"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://src/pet/fx/FxLayer.cs" id="8_fx"]
 [ext_resource type="Script" path="res://src/pet/fx/IconPusher.cs" id="9_icons"]
 [ext_resource type="Script" path="res://src/ui/PetMenu.cs" id="10_menu"]
+[ext_resource type="Script" path="res://src/pet/fx/DustLayer.cs" id="12_dust"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -23,6 +24,9 @@ Tuning = ExtResource("4_tuning")
 
 [node name="FxLayer" type="Node2D" parent="."]
 script = ExtResource("8_fx")
+
+[node name="DustLayer" type="Node2D" parent="."]
+script = ExtResource("12_dust")
 
 [node name="PetView" type="Node2D" parent="."]
 script = ExtResource("5_view")
