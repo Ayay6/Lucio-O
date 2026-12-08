@@ -1,4 +1,5 @@
 using Godot;
+using LucioO.Core;
 using LucioO.Pet.Logic;
 using LucioO.Pet.View;
 
@@ -11,6 +12,8 @@ namespace LucioO.Pet.Fx;
 /// desktop stays calm. The waves stay attached to the speaker so they read as coming out of it while
 /// the pet moves. Reads events only; never touches motion. Fixed-size pool, nothing allocated per frame.
 /// Sizes are multiples of the body radius so effects scale with the art.
+/// On <see cref="PetController.UltCast"/> a full green ring (the sound barrier) grows from the speaker
+/// until it has crossed the whole window.
 /// </summary>
 public partial class FxLayer : Node2D
 {
@@ -36,6 +39,24 @@ public partial class FxLayer : Node2D
 	/// <summary>Alpha of the wide, faint arc drawn under each heal wave as a glow.</summary>
 	[Export] public float HealGlowAlpha { get; set; } = 0.07f;
 
+	[ExportGroup("Sound barrier (ultimate)")]
+	/// <summary>How fast the ring grows (px/s); it lives until it has crossed the whole window.</summary>
+	[Export] public float BarrierSpeed { get; set; } = 1500f;
+	/// <summary>Ring line width, and the width of its soft glow, in body radii.</summary>
+	[Export] public float BarrierWidth { get; set; } = 0.12f;
+	[Export] public float BarrierGlowWidth { get; set; } = 0.9f;
+	[Export] public float BarrierGlowAlpha { get; set; } = 0.22f;
+	/// <summary>Faint inner echo rings, spaced this many body radii behind the front.</summary>
+	[Export] public int BarrierEchoes { get; set; } = 2;
+	[Export] public float BarrierEchoSpacing { get; set; } = 1.4f;
+	/// <summary>
+	/// The ring fades like the speaker's waves: in over the first <see cref="BarrierFadeIn"/> of its travel,
+	/// then out as (1 - t)^<see cref="BarrierFadePower"/>, thinning to <see cref="BarrierTaper"/> of its width.
+	/// </summary>
+	[Export] public float BarrierFadeIn { get; set; } = 0.06f;
+	[Export] public float BarrierFadePower { get; set; } = 1.6f;
+	[Export] public float BarrierTaper { get; set; } = 0.55f;
+
 	private struct Wave
 	{
 		public bool Alive;
@@ -53,6 +74,14 @@ public partial class FxLayer : Node2D
 	public readonly record struct WaveFront(Vector2 Origin, Vector2 Direction, float Radius, float HalfAngle, PetMode Mode);
 
 	private PetMode _castMode;
+
+	/// <summary>The ultimate's ring: origin fixed where it was cast (window coordinates).</summary>
+	private bool _barrierAlive;
+	/// <summary>The mode color at the moment of casting (user request: a heal-mode ultimate is yellow).</summary>
+	private Color _barrierColor;
+	private Vector2 _barrierOrigin;
+	private float _barrierRadius;
+	private float _barrierCoverRadius;
 
 	private readonly Wave[] _waves = new Wave[12];
 
@@ -73,6 +102,7 @@ public partial class FxLayer : Node2D
 		_pet = pet;
 		_view = view;
 		pet.SkillCast += OnSkillCast;
+		pet.UltCast += OnUltCast;
 	}
 
 	public override void _ExitTree()
@@ -80,6 +110,7 @@ public partial class FxLayer : Node2D
 		if (_pet is not null)
 		{
 			_pet.SkillCast -= OnSkillCast;
+			_pet.UltCast -= OnUltCast;
 		}
 	}
 
@@ -93,6 +124,14 @@ public partial class FxLayer : Node2D
 			w.Age += dt;
 			w.Alive &= w.Age < w.Lifetime;
 			any |= w.Alive;
+		}
+		if (_barrierAlive)
+		{
+			_barrierRadius += BarrierSpeed * dt;
+			// Keep drawing until the echoes behind the front have left the window too.
+			float tail = (_view?.BodyRadius ?? 0f) * BarrierEchoSpacing * BarrierEchoes;
+			_barrierAlive = _barrierRadius - tail < _barrierCoverRadius;
+			any |= _barrierAlive;
 		}
 		// Redraw while waves live, plus once more to clear the last one.
 		if (any || _drewLast)
@@ -113,6 +152,10 @@ public partial class FxLayer : Node2D
 		float r = _view.BodyRadius;
 		Vector2 origin = _view.MuzzlePosition;
 		float heading = _view.MuzzleDirection.Angle();
+		if (_barrierAlive)
+		{
+			DrawBarrier(r);
+		}
 
 		for (int i = 0; i < _waves.Length; i++)
 		{
@@ -134,6 +177,52 @@ public partial class FxLayer : Node2D
 			}
 			DrawArc(origin, radius, heading - spread, heading + spread, 20, w.Color with { A = fade }, width, true);
 		}
+	}
+
+	private void DrawBarrier(float r)
+	{
+		const int Points = 128;
+		float cover = Mathf.Max(_barrierCoverRadius, 1f);
+		for (int k = BarrierEchoes; k >= 0; k--)
+		{
+			float radius = _barrierRadius - k * BarrierEchoSpacing * r;
+			if (radius <= 0f)
+			{
+				continue;
+			}
+			// Same gradient as a speaker wave: a soft fade-in, then fading and thinning as it travels.
+			float t = Mathf.Clamp(radius / cover, 0f, 1f);
+			float fadeIn = BarrierFadeIn > 0f ? Mathf.SmoothStep(0f, 1f, t / BarrierFadeIn) : 1f;
+			float alpha = fadeIn * Mathf.Pow(1f - t, BarrierFadePower) / (1f + 1.5f * k);
+			if (alpha <= 0.002f)
+			{
+				continue;
+			}
+			float width = BarrierWidth * r / (1f + k) * Mathf.Lerp(1f, BarrierTaper, t);
+			// Premultiplied, for the PremultAlpha material (straight colors would add at full brightness).
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(_barrierColor, BarrierGlowAlpha * alpha), BarrierGlowWidth * r * Mathf.Lerp(1f, BarrierTaper, t), true);
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(_barrierColor, alpha), width, true);
+		}
+	}
+
+	/// <summary>Speed green or heal yellow: the ultimate and the shields it leaves follow the mode.</summary>
+	public Color ModeColor(PetMode mode) => mode == PetMode.Speed ? SpeedColor : HealColor;
+
+	private static Color Premultiplied(Color color, float alpha)
+	{
+		alpha = Mathf.Clamp(alpha, 0f, 1f);
+		return new Color(color.R * alpha, color.G * alpha, color.B * alpha, alpha);
+	}
+
+	/// <summary>
+	/// The ultimate's ring in window coordinates: where it started and how far it has grown. False when
+	/// no ring is showing.
+	/// </summary>
+	public bool TryGetBarrier(out Vector2 origin, out float radius)
+	{
+		origin = _barrierOrigin;
+		radius = _barrierRadius;
+		return _barrierAlive;
 	}
 
 	/// <summary>
@@ -196,8 +285,21 @@ public partial class FxLayer : Node2D
 				speed ? SoundWaveSpread : HealWaveSpread,
 				speed ? SoundWaveWidth : HealWaveWidth,
 				speed ? 0f : HealGlowAlpha,
-				speed ? SpeedColor : HealColor);
+				ModeColor(mode));
 		}
+	}
+
+	private void OnUltCast(PetMode mode)
+	{
+		if (_view is null)
+		{
+			return;
+		}
+		_barrierOrigin = _view.MuzzlePosition;
+		_barrierColor = ModeColor(mode);
+		_barrierRadius = 0.5f * _view.BodyRadius;
+		_barrierCoverRadius = SoundBarrier.CoverRadius(_barrierOrigin, GetViewportRect());
+		_barrierAlive = true;
 	}
 
 	private void Spawn(float age, float lifetime, float reach, float spread, float width, float glowAlpha, Color color)

@@ -190,7 +190,8 @@ state machine class).
   halo as it fills, a slow breathing glow when full, a flash that speeds up during the wind-up. The
   "Ultimate light" export group tunes it. The light and halo use the mode accent, so the look stays the
   frog's own
-- `UltCast` has no effect of its own yet; the sound-barrier wave that pushes icons comes next
+- `UltCast` releases the sound barrier: a full green ring over the whole screen (5b) that pushes the
+  `UltMaxIcons` (12) icons nearest the pet as it reaches them (5c)
 - `-- --ult-seconds N` fills it in N seconds to try it quickly; `-- --debug-motion` prints `[ult]` lines
 
 ## 5b. Effects layer (src/pet/fx/FxLayer.cs)
@@ -203,6 +204,14 @@ state machine class).
   override `MuzzleLocal` to point at its horn
 - No afterimages or speed lines (user feedback: too dizzying); motion is conveyed only by the shoe glow
 - All sizes are multiples of `BodyRadius`
+- **Sound barrier** (on `UltCast`): one full ring in the mode color at the moment of casting (speed green, heal yellow;
+  `FxLayer.ModeColor`), grows at
+  `BarrierSpeed` from the speaker's position at the moment of casting. Unlike the skill waves its origin
+  stays put, so the ring reads as a shockwave rather than a spray. Two fainter echo rings follow behind
+  the front; it ends once the echoes have left the window (`SoundBarrier.CoverRadius`, core). It fades
+  like the skill waves, for one visual style: a quick soft fade-in, then fading as (1 - t)^1.6 and
+  thinning to 55% as it crosses the screen (`BarrierFadeIn`, `BarrierFadePower`, `BarrierTaper`),
+  premultiplied for the PremultAlpha material. Tuned in the "Sound barrier (ultimate)" export group
 
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 
@@ -212,6 +221,32 @@ state machine class).
   every frame against the real waves from `FxLayer.TryGetWaveFront` (the waves follow the speaker and
   sweep an area), so they match what is on screen. Distance is `PushDistance`, less farther away; green
   speed waves push twice as far (`SpeedPushMultiplier`). Icons **stay in their new position**
+- On `UltCast` the same icon read is done once and only the `UltMaxIcons` (12, 0 = all) icons nearest the
+  ring's origin are kept (`SoundBarrier.SkipAllButNearest`, core): pushing all 38 icons of a live test at
+  once kept explorer busy for about 15 s and stalled the pet for 2. Then every frame each kept icon the ring touches
+  (`SoundBarrier.Reaches`, core) is pushed `UltPushDistance` (360 px) straight away from the ring's origin,
+  slower (`UltSlideDuration`) than a skill push, clamped so the whole icon stays on the primary monitor's
+  usable area (`SoundBarrier.Shift`). While the ring runs, skill casts do not push, and a skill push
+  still sliding an icon gives way to the barrier
+- **Shields**: each icon the barrier reaches gets a shield bubble in the ultimate's color when it lands
+  (`ShieldLayer`, a Node2D IconPusher creates; fades in 0.2 s, out over the last 1 s). The bubbles draw in
+  `DesktopUnderlay` (src/platform), a second transparent, always click-through window slotted directly
+  above the desktop icons and below every app window, so apps cover them (user request); while no shield is
+  up it is hidden natively and its viewport stops rendering, so it costs nothing idle (shrinking it to
+  1 px instead left an opaque black rectangle over the desktop) and is locked there for
+  `ShieldSeconds` (5 s). Explorer cannot be told to refuse a drag, so the pet's own window takes the
+  click instead: IconPusher sends the shielded rectangles (`ShieldRectsChanged`) to `DesktopWindow`, which
+  stops being click-through while the cursor is on one and the window under it is the desktop's list view
+  (an app window over the icon still gets its clicks), and swallows that input. As a fallback (keyboard
+  moves, a drag that started before the shield), every `ShieldCheckInterval` (0.1 s) IconPusher reads the
+  shielded icons on a worker and, once the left button is up, places one moved more than `ShieldTolerance`
+  px from where it landed back there, touching no other icon. Skill waves skip
+  shielded icons. "Pause icon pushing" also stops the lock. `IconShields` (core, unit tested) keeps the
+  timing and the lock rule
+- **A push never lands on another icon** (`PushRoom.Fit`, core): the push is shortened in `PushRoomStep`
+  (8 px) steps until the icon's target rectangle overlaps no other icon's current or target rectangle,
+  or dropped. Explorer un-overlaps icons by itself the next time the user drops one, so an overlap left
+  by the pet made icons it never pushed jump (and quitting did not put those back)
 - Intermediate slide frames use `LVM_SETITEMPOSITION` (cheap); **the final position must go through the
   shell's `IFolderView::SelectAndPositionItems`** (`src/platform/win32/ShellInterop.cs`): changing only
   the list-view control leaves explorer's own layout unchanged, and the next desktop refresh puts the
@@ -259,6 +294,11 @@ state machine class).
     timing). The thread only sends `LVM_SETITEMPOSITION`; the final `Place` (COM, bound to the main
     thread) happens in `IconPusher` when the animator reports the slide finished
   - quitting mid-slide places the sliding icons at their targets
+  - explorer repaints the desktop for every step, so all steps together are capped by
+    `MaxSlideMessagesPerSecond` (1000): a few icons still slide at 120 steps/s, a push of 38 icons
+    gets about 26 steps/s per icon (`IconSlide.RoundSeconds`, core)
+  - landing is also spread out: at most `MaxPlacementsPerFrame` (4) finished slides are placed through
+    the shell view per frame, since each placement is several synchronous calls into explorer
 - `-- --debug-icons` prints the icons read and every push
 
 ## 6. Platform layer (src/platform/DesktopWindow.cs)

@@ -50,7 +50,15 @@ public sealed class DesktopIcons
 	/// Adds every desktop icon not hidden behind a window to <paramref name="into"/>. Returns false if the
 	/// desktop could not be read.
 	/// </summary>
-	public bool CollectVisible(List<DesktopIcon> into)
+	public bool CollectVisible(List<DesktopIcon> into) => Read(null, into);
+
+	/// <summary>
+	/// Reads just the icons in <paramref name="indices"/> (covered or not) into <paramref name="into"/>, in
+	/// the same form as <see cref="CollectVisible"/>. Cheap enough to poll from a worker thread.
+	/// </summary>
+	public bool ReadIcons(IReadOnlyList<int> indices, List<DesktopIcon> into) => Read(indices, into);
+
+	private bool Read(IReadOnlyList<int>? only, List<DesktopIcon> into)
 	{
 		into.Clear();
 		if (!Find() || !Send(NativeMethods.LvmGetItemCount, IntPtr.Zero, IntPtr.Zero, out IntPtr countResult))
@@ -78,9 +86,18 @@ public sealed class DesktopIcons
 			{
 				return false;
 			}
-			UpdateCovering();
-			for (int i = 0; i < count; i++)
+			if (only is null)
 			{
+				UpdateCovering();
+			}
+			int wanted = only?.Count ?? count;
+			for (int k = 0; k < wanted; k++)
+			{
+				int i = only is null ? k : only[k];
+				if (i < 0 || i >= count)
+				{
+					continue;
+				}
 				// LVM_GETITEMRECT reads which rectangle to return from rect.left: 0 = LVIR_BOUNDS.
 				var rect = new NativeMethods.Rect();
 				if (!NativeMethods.WriteProcessMemory(process, remote, ref rect, size, out _)
@@ -92,7 +109,7 @@ public sealed class DesktopIcons
 					continue;
 				}
 				var bounds = new Rect2(rect.Left + ViewOrigin.X, rect.Top + ViewOrigin.Y, rect.Right - rect.Left, rect.Bottom - rect.Top);
-				if (!IsCovered(ScreenSpace.GodotToNative(bounds.GetCenter(), _nativeOffset)))
+				if (only is not null || !IsCovered(ScreenSpace.GodotToNative(bounds.GetCenter(), _nativeOffset)))
 				{
 					into.Add(new DesktopIcon(i, bounds, new Vector2(point.X, point.Y) + ViewOrigin));
 				}
@@ -167,9 +184,11 @@ public sealed class DesktopIcons
 			};
 			_folderView.SelectAndPositionItems(1, new[] { pidl }, new[] { point }, ShellInterop.SvsiPositionItem);
 		}
-		catch (COMException)
+		catch (COMException e)
 		{
-			// Explorer restarted or the view went away: look it up again next time.
+			// Explorer restarted or the view went away: look it up again next time. The icon only moved in the
+			// list view, so explorer may put it back later: worth a warning.
+			GD.PushWarning($"[icons] explorer did not take icon #{index}'s new spot: {e.Message}");
 			_folderView = null;
 		}
 		catch (InvalidCastException)
@@ -374,6 +393,23 @@ public sealed class DesktopIcons
 		}
 	}
 
+	/// <summary>The desktop's SHELLDLL_DefView (the icon view's parent), or zero if explorer has none.</summary>
+	internal static IntPtr FindDefView()
+	{
+		// The icons live in Progman, or (when a wallpaper engine or slideshow is active) in a WorkerW.
+		IntPtr defView = NativeMethods.FindWindowEx(NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+		for (IntPtr worker = IntPtr.Zero; defView == IntPtr.Zero;)
+		{
+			worker = NativeMethods.FindWindowEx(IntPtr.Zero, worker, "WorkerW", null);
+			if (worker == IntPtr.Zero)
+			{
+				return IntPtr.Zero;
+			}
+			defView = NativeMethods.FindWindowEx(worker, IntPtr.Zero, "SHELLDLL_DefView", null);
+		}
+		return defView;
+	}
+
 	/// <summary>Finds the desktop's list view (once, and again if explorer restarted).</summary>
 	private bool Find()
 	{
@@ -383,16 +419,10 @@ public sealed class DesktopIcons
 		}
 		_listView = IntPtr.Zero;
 
-		// The icons live in Progman, or (when a wallpaper engine or slideshow is active) in a WorkerW.
-		IntPtr defView = NativeMethods.FindWindowEx(NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
-		for (IntPtr worker = IntPtr.Zero; defView == IntPtr.Zero;)
+		IntPtr defView = FindDefView();
+		if (defView == IntPtr.Zero)
 		{
-			worker = NativeMethods.FindWindowEx(IntPtr.Zero, worker, "WorkerW", null);
-			if (worker == IntPtr.Zero)
-			{
-				return false;
-			}
-			defView = NativeMethods.FindWindowEx(worker, IntPtr.Zero, "SHELLDLL_DefView", null);
+			return false;
 		}
 
 		_listView = NativeMethods.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null);

@@ -64,8 +64,12 @@ public partial class Main : Node2D
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
 		SuspendGridSnap();
-		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		var underlay = new DesktopUnderlay { Name = "DesktopUnderlay" };
+		AddChild(underlay);
+		underlay.Begin(_window.ScreenRect);
+		_iconPusher.Bind(_pet, _fx, underlay, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
+		_iconPusher.ShieldRectsChanged += _window.SetBlockedRects;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -92,6 +96,7 @@ public partial class Main : Node2D
 			return;
 		}
 		_iconPusher.IconsPushed -= _pet.FeedUlt;
+		_iconPusher.ShieldRectsChanged -= _window.SetBlockedRects;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;
