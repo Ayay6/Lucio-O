@@ -81,6 +81,21 @@ internal static class NativeMethods
 	public static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
 
 	[DllImport("user32.dll")]
+	public static extern IntPtr WindowFromPoint(Point point);
+
+	public const int VkLButton = 0x01;
+
+	[DllImport("user32.dll")]
+	public static extern short GetAsyncKeyState(int virtualKey);
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static extern bool GetCursorPos(out Point point);
+
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	public static extern int GetClassName(IntPtr hWnd, char[] className, int maxCount);
+
+	[DllImport("user32.dll")]
 	public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
 	[DllImport("user32.dll")]

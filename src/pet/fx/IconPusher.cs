@@ -27,6 +27,11 @@ public partial class IconPusher : Node
 
 	/// <summary>A skill wave started pushing icons. Argument: how many (Main feeds it to the ultimate's charge).</summary>
 	public event Action<int>? IconsPushed;
+	/// <summary>
+	/// The shielded icons' rectangles (window-local) whenever the set changes; the window swallows clicks
+	/// there so a shielded icon cannot be dragged. Empty when no shield is up.
+	/// </summary>
+	public event Action<IReadOnlyList<Rect2>>? ShieldRectsChanged;
 	/// <summary>How far an icon hit near the speaker is pushed (px); icons hit at the wave's edge move half as far.</summary>
 	[Export] public float PushDistance { get; set; } = 120f;
 	/// <summary>Speed (green) waves push this many times farther than heal (yellow) waves.</summary>
@@ -67,6 +72,8 @@ public partial class IconPusher : Node
 	[Export] public float ShieldFillAlpha { get; set; } = 0.03f;
 	[Export] public float ShieldRingAlpha { get; set; } = 0.22f;
 	[Export] public float ShieldGlowAlpha { get; set; } = 0.06f;
+	/// <summary>With --debug-icons: how often (s) to check every icon's list position against explorer's own record.</summary>
+	[Export] public float DebugAuditInterval { get; set; } = 2f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -121,6 +128,12 @@ public partial class IconPusher : Node
 	/// (each re-place could snap it to another cell, and the lag lasted the whole shield).
 	/// </summary>
 	private readonly Dictionary<int, Vector2> _shieldAnchors = new();
+	/// <summary>Shields were added or cleared since <see cref="ShieldRectsChanged"/> last fired.</summary>
+	private bool _shieldsDirty;
+	private float _untilAudit;
+	private bool _auditButtonDown;
+	private readonly List<DesktopIcon> _auditIcons = new();
+	private readonly List<Rect2> _shieldRects = new();
 	private bool _log;
 	/// <summary>
 	/// Set only once this run's desktop layout is safely on disk. Until then nothing is pushed, and if the
@@ -218,6 +231,7 @@ public partial class IconPusher : Node
 		}
 		FinishSlides();
 		GuardShields((float)delta);
+		AuditShellSync((float)delta);
 	}
 
 	/// <summary>
@@ -227,11 +241,12 @@ public partial class IconPusher : Node
 	/// </summary>
 	private void GuardShields(float dt)
 	{
+		PublishShieldRects();
 		if (_guardRead is not null && _guardRead.IsCompleted)
 		{
 			bool ok = _guardRead.Status == TaskStatus.RanToCompletion && _guardRead.Result;
 			_guardRead = null;
-			if (ok && Enabled)
+			if (ok && Enabled && !DesktopWindow.LeftButtonDown())
 			{
 				PutBackMovedShields();
 			}
@@ -240,7 +255,9 @@ public partial class IconPusher : Node
 		{
 			return;
 		}
+		int before = _shields.Items.Count;
 		_shields.Step(dt, ShieldSeconds);
+		_shieldsDirty |= _shields.Items.Count != before;
 		if (!_shields.Any)
 		{
 			_shieldAnchors.Clear();
@@ -265,6 +282,65 @@ public partial class IconPusher : Node
 		}
 		DesktopIcons reader = _guardReader;
 		_guardRead = Task.Run(() => reader.ReadIcons(_guardIndices, _guardIcons));
+	}
+
+	/// <summary>
+	/// Debug only (--debug-icons). An icon moved with LVM_SETITEMPOSITION alone is put back by explorer the
+	/// next time it re-applies its own layout (a user drag can trigger that), so every icon whose list
+	/// position differs from explorer's record is printed, plus each press and release of the left button
+	/// to line those jumps up with the user's drags.
+	/// </summary>
+	private void AuditShellSync(float dt)
+	{
+		if (!_log || _desktop is null)
+		{
+			return;
+		}
+		bool down = DesktopWindow.LeftButtonDown();
+		if (down != _auditButtonDown)
+		{
+			_auditButtonDown = down;
+			GD.Print(down ? "[icons] audit: left button down" : "[icons] audit: left button up");
+		}
+		_untilAudit -= dt;
+		if (_untilAudit > 0f || _sliding.Count > 0)
+		{
+			return;
+		}
+		_untilAudit = DebugAuditInterval;
+		_auditIcons.Clear();
+		if (!_desktop.CollectVisible(_auditIcons))
+		{
+			return;
+		}
+		int differ = 0;
+		foreach (DesktopIcon icon in _auditIcons)
+		{
+			if (_desktop.ShellPosition(icon.Index) is { } shell && shell.DistanceTo(icon.Position) > 0.5f)
+			{
+				differ++;
+				GD.Print($"[icons] audit #{icon.Index}: list {icon.Position}, explorer {shell}");
+			}
+		}
+		if (differ > 0)
+		{
+			GD.Print($"[icons] audit: {differ} of {_auditIcons.Count} icons differ from explorer's record");
+		}
+	}
+
+	private void PublishShieldRects()
+	{
+		if (!_shieldsDirty)
+		{
+			return;
+		}
+		_shieldsDirty = false;
+		_shieldRects.Clear();
+		foreach (IconShields.Shield shield in _shields.Items)
+		{
+			_shieldRects.Add(new Rect2(shield.Bounds.Position - _screen.Position, shield.Bounds.Size));
+		}
+		ShieldRectsChanged?.Invoke(_shieldRects);
 	}
 
 	private void PutBackMovedShields()
@@ -310,6 +386,7 @@ public partial class IconPusher : Node
 		_barrierSweeping = false;
 		// A shield would put its icon straight back where the ultimate pushed it.
 		_shields.Clear();
+		_shieldsDirty = true;
 		_shieldOnLanding.Clear();
 		_dropRead = _read is not null;
 		return _desktop.Restore(snapshot);
@@ -337,6 +414,7 @@ public partial class IconPusher : Node
 		_barrierSweeping = false;
 		// A shield would put its icon straight back where the ultimate pushed it.
 		_shields.Clear();
+		_shieldsDirty = true;
 		_shieldOnLanding.Clear();
 		_dropRead = _read is not null;
 		if (_pushedTo.Count == 0)
@@ -472,6 +550,7 @@ public partial class IconPusher : Node
 			{
 				// Already against the edge: it still gets its shield, right where it is.
 				_shields.Add(icon.Index, icon.Position, icon.Bounds);
+				_shieldsDirty = true;
 				continue;
 			}
 			if (!_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, UltSlideDuration))
@@ -584,6 +663,7 @@ public partial class IconPusher : Node
 			if (_shieldOnLanding.Remove(index, out Rect2 bounds))
 			{
 				_shields.Add(index, to, bounds);
+				_shieldsDirty = true;
 			}
 		}
 	}

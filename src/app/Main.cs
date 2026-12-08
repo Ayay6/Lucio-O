@@ -63,6 +63,7 @@ public partial class Main : Node2D
 		_fx.Bind(_pet, _view);
 		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
+		_iconPusher.ShieldRectsChanged += _window.SetBlockedRects;
 
 		_view.RegionChanged += _window.SetInteractiveRegion;
 		_input.GrabStarted += OnGrabStarted;
@@ -89,6 +90,7 @@ public partial class Main : Node2D
 			return;
 		}
 		_iconPusher.IconsPushed -= _pet.FeedUlt;
+		_iconPusher.ShieldRectsChanged -= _window.SetBlockedRects;
 		_view.RegionChanged -= _window.SetInteractiveRegion;
 		_input.GrabStarted -= OnGrabStarted;
 		_input.DragMoved -= _pet.DragTo;

@@ -184,9 +184,11 @@ public sealed class DesktopIcons
 			};
 			_folderView.SelectAndPositionItems(1, new[] { pidl }, new[] { point }, ShellInterop.SvsiPositionItem);
 		}
-		catch (COMException)
+		catch (COMException e)
 		{
-			// Explorer restarted or the view went away: look it up again next time.
+			// Explorer restarted or the view went away: look it up again next time. The icon only moved in the
+			// list view, so explorer may put it back later: worth a warning.
+			GD.PushWarning($"[icons] explorer did not take icon #{index}'s new spot: {e.Message}");
 			_folderView = null;
 		}
 		catch (InvalidCastException)
