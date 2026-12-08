@@ -11,6 +11,7 @@ Main (Node2D)                       src/app/Main.tscn + Main.cs: composition roo
 │     ├── PetBody                   position, velocity, perimeter coordinate s, rotation, lean/squash springs
 │     ├── locomotion states         WallRide / Airborne / Landing / Dragged (later: Dodge)
 │     ├── WanderBrain               random timers: jump, turn around, change speed (intents only)
+│     ├── CompanionBrain            Companion play style: ride home and stay (intents only)
 │     └── mode (step 8)             Speed / Heal (orthogonal to the locomotion states)
 ├── PetView (Node2D)                FrogView : PetView (the base class handles interpolation + clickable region)
 ├── PetInput (Node)                 src/pet/input/PetInput.cs
@@ -173,6 +174,38 @@ state machine class).
   click → jump
 - The skill beat is a logic event, `PetController.SkillCast` (every `SkillInterval`): FxLayer sprays
   the waves and PetView's `OnSkillCast` plays the raise-the-speaker pose, in sync
+
+## 5d. Play styles: Dynamic and Companion
+
+`PetController.PlayStyle` (picked in the menu, saved as `play_style` in `user://settings.cfg`) is
+orthogonal to both locomotion and `PetMode`. Dynamic is everything above. Companion keeps the user
+company instead:
+
+- `CompanionBrain` replaces `WanderBrain`: no jumps, turns, zigzags, automatic mode flips, skill casts
+  or ultimate (the charge pauses where it is), so nothing is ever pushed
+- It rides home: the floor `CompanionHomeFromRight` (10% of the usable width, so the same spot on any
+  screen; 256 px at 2560) left of the usable area's right edge,
+  along the shorter way round the room at `CompanionSpeedFactor` of cruise speed. On a window it rides
+  toward home along the top, or down the side, until rounding the bottom corner drops it off
+- Arrival needs no snapping: `PetBody.SpeedLimit` is capped at `Homing.ArrivalSpeed` (v = sqrt(2ad),
+  with a = `CompanionArriveBraking` × Braking) for the distance left, so ordinary braking eases it to a
+  stop on the spot. There it rests (`PetBody.Resting`) facing the screen center
+- It only sits on edges that face up (normal at least `CompanionSitNormal` (0.97) up: the floor, window
+  tops). On a wall it slides down; under a ceiling (normal more than `CompanionLetGoNormal` down) it lets
+  go and drops (`PetBody.LetGo`). So it never rides walls or ceilings on the way home either
+- The user can still drag it anywhere. Let go, it is not thrown. If a wall is beside it (a window
+  side or a screen edge within `CompanionWallSnapDistance`, found with `SurfaceWorld.CastHorizontal`)
+  it hops sideways onto it (`CompanionWallSnapSpeed`) and slides down it until it lands on something
+  it can sit on, then stays there (user request).
+  Otherwise it drops straight down and stays on the first edge below it can sit on (a window top or the
+  floor). Gravity speeds the drop up as usual
+  and the landing squash gives a small bounce; after a drop of more than half the screen height
+  (`CompanionDustDropShare`) `PetController.DustLanding` fires and DustLayer (src/pet/fx) rolls out a
+  puff of dust both ways along the surface (10 pooled soft blobs, premultiplied, 0.75 s)
+  (`CompanionReturnHomeAfter` > 0 sends it home after that long). A click is a small hop on the spot
+- Switching back to Dynamic lifts the caps and the pet sets off again; the first cast comes a little
+  later, as at startup
+- In the menu, "Pause icon pushing" and "Auto ultimate" are greyed out in Companion mode
 
 ## 5a. Ultimate charge (src/core/UltMeter.cs)
 
@@ -353,6 +386,11 @@ state machine class).
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
   pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
   submenu (5c). It only reports choices; `Main` wires them up
+- Menu language: English or Chinese. Only the menu and its dialogs are translated (`MenuText` holds every
+  string); logs and docs stay English. A "Language" submenu offers Auto / 中文 / English, saved in
+  `user://settings.cfg`. Auto (the default) follows the Windows display language
+  (`CultureInfo.CurrentUICulture`: any `zh` culture means Chinese, anything else English;
+  `MenuLanguage` in src/core, unit tested). Switching relabels the open menu in place, no restart
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses

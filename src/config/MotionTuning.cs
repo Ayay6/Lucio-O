@@ -133,4 +133,37 @@ public partial class MotionTuning : Resource
 	[Export] public Vector2 SpeedMultiplierRange { get; set; } = new(0.55f, 1.45f);
 	/// <summary>After the user drops or throws the pet, it sits still this long (s) once it lands.</summary>
 	[Export] public Vector2 RestAfterDrop { get; set; } = new(1f, 2f);
+
+	[ExportGroup("Companion")]
+	/// <summary>
+	/// Home is on the floor this share of the usable width left of its right edge (0.1 = about two icon
+	/// columns at 2560 px), so it lands in about the same spot on any screen size.
+	/// </summary>
+	[Export] public float CompanionHomeFromRight { get; set; } = 0.1f;
+	/// <summary>Riding speed on the way home, as a share of the cruise speed.</summary>
+	[Export] public float CompanionSpeedFactor { get; set; } = 0.75f;
+	/// <summary>Share of Braking planned for the stop at home, so it eases in rather than stopping hard.</summary>
+	[Export] public float CompanionArriveBraking { get; set; } = 0.55f;
+	/// <summary>Within this many px of home (and almost still) it counts as home.</summary>
+	[Export] public float CompanionArriveTolerance { get; set; } = 3f;
+	/// <summary>Put down elsewhere, it heads home after this many seconds; 0 = it stays where it was put.</summary>
+	[Export] public float CompanionReturnHomeAfter { get; set; } = 0f;
+	/// <summary>
+	/// An edge counts as something to sit on when its normal points this much up (-Y); anything less, it
+	/// slides down. Close to 1 so it never stops partway round a rounded corner: at 0.7 it settled tilted
+	/// at 45 degrees in the screen's bottom corner after sliding down a side edge.
+	/// </summary>
+	[Export] public float CompanionSitNormal { get; set; } = 0.97f;
+	/// <summary>Under an edge whose normal points this much down it lets go and drops.</summary>
+	[Export] public float CompanionLetGoNormal { get; set; } = 0.3f;
+	/// <summary>Landing after a drop of more than this share of the screen height raises a puff of dust.</summary>
+	[Export] public float CompanionDustDropShare { get; set; } = 0.5f;
+	/// <summary>
+	/// Let go within this many px (horizontal gap) of a wall, a window side or a screen edge, it sidles
+	/// onto that wall and slides down it (to the floor, or off the window's bottom corner) instead of
+	/// dropping straight down. It stays wherever it ends up.
+	/// </summary>
+	[Export] public float CompanionWallSnapDistance { get; set; } = 140f;
+	/// <summary>Sideways speed (px/s) of that short hop onto the wall.</summary>
+	[Export] public float CompanionWallSnapSpeed { get; set; } = 700f;
 }

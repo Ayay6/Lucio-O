@@ -23,6 +23,7 @@ public partial class Main : Node2D
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
 	private NoteLayer _notes = null!;
+	private DustLayer _dust = null!;
 	private IconPusher _iconPusher = null!;
 	/// <summary>This run turned "Align icons to grid" off and must turn it back on.</summary>
 	private bool _gridSnapSuspended;
@@ -58,6 +59,7 @@ public partial class Main : Node2D
 		_windows = GetNode<WindowTracker>("WindowTracker");
 		_fx = GetNode<FxLayer>("FxLayer");
 		_notes = GetNode<NoteLayer>("NoteLayer");
+		_dust = GetNode<DustLayer>("DustLayer");
 		_iconPusher = GetNode<IconPusher>("IconPusher");
 		_menu = GetNode<PetMenu>("PetMenu");
 
@@ -71,6 +73,7 @@ public partial class Main : Node2D
 		underlay.Begin(_window.ScreenRect);
 		_iconPusher.Bind(_pet, _fx, underlay, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_notes.Bind(_view);
+		_dust.Bind(_pet, _view);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 		_iconPusher.ShieldRectsChanged += _window.SetBlockedRects;
 
@@ -88,6 +91,10 @@ public partial class Main : Node2D
 		_menu.RestoreRequested += OnRestoreRequested;
 		_menu.RestoreOnQuitChanged += OnRestoreOnQuitChanged;
 		_menu.SetRestoreOnQuit(UserSettings.RestoreOnQuit);
+		_menu.PlayStyleChanged += OnPlayStyleChanged;
+		PlayStyle style = UserSettings.PlayStyle;
+		_pet.SetPlayStyle(style);
+		_menu.ShowPlayStyle(style);
 		_windows.WindowsChanged += _pet.UpdateObstacles;
 		_windows.Begin(_window.ScreenRect, _window.NativeOffset);
 	}
@@ -113,6 +120,7 @@ public partial class Main : Node2D
 		_menu.Opening -= OnMenuOpening;
 		_menu.RestoreRequested -= OnRestoreRequested;
 		_menu.RestoreOnQuitChanged -= OnRestoreOnQuitChanged;
+		_menu.PlayStyleChanged -= OnPlayStyleChanged;
 		_windows.WindowsChanged -= _pet.UpdateObstacles;
 		// Any other way out (closing the window, the tree going away) still gives the setting back.
 		ResumeGridSnap();
@@ -159,6 +167,12 @@ public partial class Main : Node2D
 			UserSettings.GridSnapSuspended = false;
 			GD.Print("[icons] \"Align icons to grid\" turned back on");
 		}
+	}
+
+	private void OnPlayStyleChanged(PlayStyle style)
+	{
+		_pet.SetPlayStyle(style);
+		UserSettings.PlayStyle = style;
 	}
 
 	private void OnGrabStarted(Vector2 cursor)
@@ -225,14 +239,14 @@ public partial class Main : Node2D
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
 		{
-			PetMenu.ShowMessage($"Could not read the snapshot: {e.Message}");
+			PetMenu.ShowMessage(MenuText.CouldNotReadSnapshot(e.Message));
 			return;
 		}
 
 		(int Placed, int Missing)? result = _iconPusher.Restore(snapshot);
 		PetMenu.ShowMessage(result is { } r
-			? $"Put {r.Placed} icons back." + (r.Missing > 0 ? $" {r.Missing} icons from the snapshot are no longer on the desktop." : "")
-			: "Could not reach the desktop. Is Explorer running?");
+			? MenuText.Restored(r.Placed, r.Missing)
+			: MenuText.CouldNotReachDesktop);
 	}
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
@@ -251,10 +265,12 @@ public partial class Main : Node2D
 		_view.ProcessMode = mode;
 		_fx.ProcessMode = mode;
 		_notes.ProcessMode = mode;
+		_dust.ProcessMode = mode;
 		_input.ProcessMode = mode;
 		_view.Visible = !hidden;
 		_fx.Visible = !hidden;
 		_notes.Visible = !hidden;
+		_dust.Visible = !hidden;
 		if (hidden)
 		{
 			_window.ClearInteractiveRegion();

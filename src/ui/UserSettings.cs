@@ -1,4 +1,6 @@
 using Godot;
+using LucioO.Core;
+using LucioO.Pet.Logic;
 
 namespace LucioO.Ui;
 
@@ -14,19 +16,38 @@ public static class UserSettings
 	private const string StateSection = "state";
 	private const string GridSnapSuspendedKey = "grid_snap_suspended";
 
+	private const string LanguageKey = "language";
+	private const string PlayStyleKey = "play_style";
+
 	/// <summary>Put the icons the pet pushed back when quitting from the menu. Default on.</summary>
 	public static bool RestoreOnQuit
 	{
 		get => Load().GetValue(Section, RestoreOnQuitKey, true).AsBool();
-		set
+		set => Save(RestoreOnQuitKey, value);
+	}
+
+	/// <summary>The menu language. Default Auto (follow the Windows display language).</summary>
+	public static MenuLanguageChoice Language
+	{
+		get => MenuLanguage.FromKey(Load().GetValue(Section, LanguageKey, "auto").AsString());
+		set => Save(LanguageKey, MenuLanguage.ToKey(value));
+	}
+
+	/// <summary>Dynamic (default) or Companion.</summary>
+	public static PlayStyle PlayStyle
+	{
+		get => Load().GetValue(Section, PlayStyleKey, "dynamic").AsString() == "companion" ? PlayStyle.Companion : PlayStyle.Dynamic;
+		set => Save(PlayStyleKey, value == PlayStyle.Companion ? "companion" : "dynamic");
+	}
+
+	private static void Save(string key, Variant value)
+	{
+		ConfigFile config = Load();
+		config.SetValue(Section, key, value);
+		Error error = config.Save(Path);
+		if (error != Error.Ok)
 		{
-			ConfigFile config = Load();
-			config.SetValue(Section, RestoreOnQuitKey, value);
-			Error error = config.Save(Path);
-			if (error != Error.Ok)
-			{
-				GD.PushWarning($"[settings] Could not save {Path}: {error}");
-			}
+			GD.PushWarning($"[settings] Could not save {Path}: {error}");
 		}
 	}
 
