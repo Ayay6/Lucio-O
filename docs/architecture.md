@@ -231,8 +231,9 @@ state machine class).
 - **Shields**: each icon the barrier reaches gets a shield bubble in the ultimate's color when it lands
   (`ShieldLayer`, a Node2D IconPusher creates; fades in 0.2 s, out over the last 1 s). The bubbles draw in
   `DesktopUnderlay` (src/platform), a second transparent, always click-through window slotted directly
-  above the desktop icons and below every app window, so apps cover them (user request); it shrinks to
-  1 px while no shield is up, so it costs nothing idle and is locked there for
+  above the desktop icons and below every app window, so apps cover them (user request); while no shield is
+  up it is hidden natively and its viewport stops rendering, so it costs nothing idle (shrinking it to
+  1 px instead left an opaque black rectangle over the desktop) and is locked there for
   `ShieldSeconds` (5 s). Explorer cannot be told to refuse a drag, so the pet's own window takes the
   click instead: IconPusher sends the shielded rectangles (`ShieldRectsChanged`) to `DesktopWindow`, which
   stops being click-through while the cursor is on one and the window under it is the desktop's list view

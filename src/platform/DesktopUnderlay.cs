@@ -10,15 +10,16 @@ namespace LucioO.Platform;
 /// The pet's own window is always on top, so anything drawn there would float over the user's apps.
 /// </summary>
 /// <remarks>
-/// While nothing is drawn the window shrinks to one pixel, so an idle underlay costs no full-screen
-/// presents. Each time it grows it is slotted back right above the desktop: apps raised since then stay
-/// above it, and one that was sent to the back cannot end up under it.
+/// While nothing is drawn the window is hidden (natively, so Godot keeps the window and its GL surface) and
+/// its viewport stops rendering, so an idle underlay costs nothing. Resizing it to a pixel instead left
+/// the old full-screen surface behind as an opaque black rectangle. Each time it is shown it is slotted
+/// back right above the desktop: apps raised since then stay above it, and one that was sent to the back
+/// cannot end up under it.
 /// </remarks>
 public partial class DesktopUnderlay : Node
 {
 	private Window? _window;
 	private IntPtr _hwnd;
-	private Rect2I _rect;
 	private bool _active;
 
 	/// <summary>Add drawing nodes here; they draw in the same window-local coordinates as the pet's window.</summary>
@@ -27,7 +28,6 @@ public partial class DesktopUnderlay : Node
 	/// <summary>Creates the window over <paramref name="screenRect"/> (Godot screen coordinates), idle.</summary>
 	public void Begin(Rect2I screenRect)
 	{
-		_rect = screenRect;
 		_window = new Window
 		{
 			Name = "UnderlayWindow",
@@ -39,6 +39,7 @@ public partial class DesktopUnderlay : Node
 			AlwaysOnTop = false,
 			Transient = false,
 			Position = screenRect.Position,
+			// Created tiny so the first (unpainted) frame cannot flash over the screen; it grows once hidden.
 			Size = Vector2I.One,
 		};
 		AddChild(_window);
@@ -57,25 +58,29 @@ public partial class DesktopUnderlay : Node
 			& ~NativeMethods.WsExAppWindow;
 		NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle, new IntPtr(style));
 		NativeMethods.SetLayeredWindowAttributes(_hwnd, 0, 255, NativeMethods.LwaAlpha);
-		// The taskbar only rereads the tool-window style when the window is shown again.
+		// Starts hidden (idle); hiding also makes the taskbar reread the tool-window style on the next show.
 		NativeMethods.ShowWindow(_hwnd, NativeMethods.SwHide);
-		NativeMethods.ShowWindow(_hwnd, NativeMethods.SwShowNoActivate);
-		PlaceAboveDesktop();
+		RenderingServer.ViewportSetActive(_window.GetViewportRid(), false);
+		_window.Size = screenRect.Size;
 	}
 
-	/// <summary>Grows the window over the screen while something is drawn, shrinks it to a pixel otherwise.</summary>
+	/// <summary>Shows the window (and renders it) while something is drawn, hides it otherwise.</summary>
 	public void SetActive(bool active)
 	{
-		if (active == _active || _window is null)
+		if (active == _active || _window is null || _hwnd == IntPtr.Zero)
 		{
 			return;
 		}
 		_active = active;
-		_window.Position = _rect.Position;
-		_window.Size = active ? _rect.Size : Vector2I.One;
+		RenderingServer.ViewportSetActive(_window.GetViewportRid(), active);
 		if (active)
 		{
+			NativeMethods.ShowWindow(_hwnd, NativeMethods.SwShowNoActivate);
 			PlaceAboveDesktop();
+		}
+		else
+		{
+			NativeMethods.ShowWindow(_hwnd, NativeMethods.SwHide);
 		}
 	}
 
