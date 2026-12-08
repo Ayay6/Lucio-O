@@ -73,7 +73,7 @@ public partial class FrogView : PetView
 
 	[ExportGroup("Skate glow")]
 	/// <summary>Length of the glow streak behind the skates at full speed, in body radii.</summary>
-	[Export] public float GlowTrailLength { get; set; } = 1.4f;
+	[Export] public float GlowTrailLength { get; set; } = 2.1f;
 	/// <summary>Glow strength when slow or in the air; full speed on a wall reaches 1.</summary>
 	[Export] public float GlowIdleStrength { get; set; } = 0.35f;
 	[Export] public float GlowAlpha { get; set; } = 0.16f;
@@ -122,11 +122,11 @@ public partial class FrogView : PetView
 	/// Where the skates touched the surface recently (window coordinates), newest last. The glow is drawn
 	/// along this path, so it bends round a corner the way the skates went instead of sticking out straight.
 	/// </summary>
-	private readonly Vector2[] _contacts = new Vector2[48];
+	private readonly Vector2[] _contacts = new Vector2[96];
 	private int _contactCount;
 	private const int GlowPoints = 20;
-	private readonly Vector2[] _glowPath = new Vector2[50];
-	private readonly float[] _glowPathLength = new float[50];
+	private readonly Vector2[] _glowPath = new Vector2[100];
+	private readonly float[] _glowPathLength = new float[100];
 	private readonly Vector2[] _glowStrip = new Vector2[GlowPoints];
 	private readonly Color[] _glowColors = new Color[GlowPoints];
 
