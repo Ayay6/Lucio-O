@@ -40,8 +40,6 @@ public partial class FxLayer : Node2D
 	[Export] public float HealGlowAlpha { get; set; } = 0.07f;
 
 	[ExportGroup("Sound barrier (ultimate)")]
-	/// <summary>Always this color, whatever the mode: the ultimate is the speed sound barrier.</summary>
-	[Export] public Color BarrierColor { get; set; } = new(0.3f, 0.95f, 0.45f);
 	/// <summary>How fast the ring grows (px/s); it lives until it has crossed the whole window.</summary>
 	[Export] public float BarrierSpeed { get; set; } = 1500f;
 	/// <summary>Ring line width, and the width of its soft glow, in body radii.</summary>
@@ -79,6 +77,8 @@ public partial class FxLayer : Node2D
 
 	/// <summary>The ultimate's ring: origin fixed where it was cast (window coordinates).</summary>
 	private bool _barrierAlive;
+	/// <summary>The mode color at the moment of casting (user request: a heal-mode ultimate is yellow).</summary>
+	private Color _barrierColor;
 	private Vector2 _barrierOrigin;
 	private float _barrierRadius;
 	private float _barrierCoverRadius;
@@ -200,10 +200,13 @@ public partial class FxLayer : Node2D
 			}
 			float width = BarrierWidth * r / (1f + k) * Mathf.Lerp(1f, BarrierTaper, t);
 			// Premultiplied, for the PremultAlpha material (straight colors would add at full brightness).
-			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(BarrierColor, BarrierGlowAlpha * alpha), BarrierGlowWidth * r * Mathf.Lerp(1f, BarrierTaper, t), true);
-			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(BarrierColor, alpha), width, true);
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(_barrierColor, BarrierGlowAlpha * alpha), BarrierGlowWidth * r * Mathf.Lerp(1f, BarrierTaper, t), true);
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(_barrierColor, alpha), width, true);
 		}
 	}
+
+	/// <summary>Speed green or heal yellow: the ultimate and the shields it leaves follow the mode.</summary>
+	public Color ModeColor(PetMode mode) => mode == PetMode.Speed ? SpeedColor : HealColor;
 
 	private static Color Premultiplied(Color color, float alpha)
 	{
@@ -282,7 +285,7 @@ public partial class FxLayer : Node2D
 				speed ? SoundWaveSpread : HealWaveSpread,
 				speed ? SoundWaveWidth : HealWaveWidth,
 				speed ? 0f : HealGlowAlpha,
-				speed ? SpeedColor : HealColor);
+				ModeColor(mode));
 		}
 	}
 
@@ -293,6 +296,7 @@ public partial class FxLayer : Node2D
 			return;
 		}
 		_barrierOrigin = _view.MuzzlePosition;
+		_barrierColor = ModeColor(mode);
 		_barrierRadius = 0.5f * _view.BodyRadius;
 		_barrierCoverRadius = SoundBarrier.CoverRadius(_barrierOrigin, GetViewportRect());
 		_barrierAlive = true;

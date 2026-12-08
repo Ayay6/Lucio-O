@@ -4,11 +4,11 @@ using LucioO.Core;
 namespace LucioO.Pet.Fx;
 
 /// <summary>
-/// Draws the green shield around each icon the ultimate pushed (see <see cref="IconShields"/>): a faint
+/// Draws the shield (in the ultimate's mode color) around each icon the ultimate pushed (see <see cref="IconShields"/>): a faint
 /// halo (barely tinted fill, thin rim, soft glow) that leaves the icon readable, fading in as the icon
 /// lands and out at the end. Colors are premultiplied: with <c>PremultAlpha</c> blending the color is
 /// added as given, so an unpremultiplied green at low alpha still paints near full brightness.
-/// Created by <see cref="IconPusher"/>; reads its shields, owns no state of its own.
+/// Created by <see cref="IconPusher"/> inside the desktop underlay window, so app windows cover it; reads its shields, owns no state of its own.
 /// </summary>
 public partial class ShieldLayer : Node2D
 {

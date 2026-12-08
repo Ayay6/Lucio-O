@@ -393,6 +393,23 @@ public sealed class DesktopIcons
 		}
 	}
 
+	/// <summary>The desktop's SHELLDLL_DefView (the icon view's parent), or zero if explorer has none.</summary>
+	internal static IntPtr FindDefView()
+	{
+		// The icons live in Progman, or (when a wallpaper engine or slideshow is active) in a WorkerW.
+		IntPtr defView = NativeMethods.FindWindowEx(NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+		for (IntPtr worker = IntPtr.Zero; defView == IntPtr.Zero;)
+		{
+			worker = NativeMethods.FindWindowEx(IntPtr.Zero, worker, "WorkerW", null);
+			if (worker == IntPtr.Zero)
+			{
+				return IntPtr.Zero;
+			}
+			defView = NativeMethods.FindWindowEx(worker, IntPtr.Zero, "SHELLDLL_DefView", null);
+		}
+		return defView;
+	}
+
 	/// <summary>Finds the desktop's list view (once, and again if explorer restarted).</summary>
 	private bool Find()
 	{
@@ -402,16 +419,10 @@ public sealed class DesktopIcons
 		}
 		_listView = IntPtr.Zero;
 
-		// The icons live in Progman, or (when a wallpaper engine or slideshow is active) in a WorkerW.
-		IntPtr defView = NativeMethods.FindWindowEx(NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
-		for (IntPtr worker = IntPtr.Zero; defView == IntPtr.Zero;)
+		IntPtr defView = FindDefView();
+		if (defView == IntPtr.Zero)
 		{
-			worker = NativeMethods.FindWindowEx(IntPtr.Zero, worker, "WorkerW", null);
-			if (worker == IntPtr.Zero)
-			{
-				return false;
-			}
-			defView = NativeMethods.FindWindowEx(worker, IntPtr.Zero, "SHELLDLL_DefView", null);
+			return false;
 		}
 
 		_listView = NativeMethods.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null);

@@ -117,6 +117,8 @@ public partial class IconPusher : Node
 	/// <summary>Barrier slides under way: the icon gets a shield with these bounds when it lands.</summary>
 	private readonly Dictionary<int, Rect2> _shieldOnLanding = new();
 	private ShieldLayer? _shieldLayer;
+	/// <summary>The window below the user's apps the shields draw in (user request: apps may cover them).</summary>
+	private DesktopUnderlay? _underlay;
 	private float _untilShieldCheck;
 	/// <summary>Its own view of the desktop for the shield checks, which run on a worker like the cast reads.</summary>
 	private DesktopIcons? _guardReader;
@@ -145,7 +147,7 @@ public partial class IconPusher : Node
 	/// <summary>Every icon the pet pushed this run (by shell id) and where it last put it, in view coordinates.</summary>
 	private readonly Dictionary<string, IconPlacement> _pushedTo = new(StringComparer.OrdinalIgnoreCase);
 
-	public void Bind(PetController pet, FxLayer fx, float bodyRadius, Rect2I screenRect, Vector2I nativeOffset)
+	public void Bind(PetController pet, FxLayer fx, DesktopUnderlay underlay, float bodyRadius, Rect2I screenRect, Vector2I nativeOffset)
 	{
 		if (!OperatingSystem.IsWindows())
 		{
@@ -174,7 +176,8 @@ public partial class IconPusher : Node
 			RingAlpha = ShieldRingAlpha,
 			GlowAlpha = ShieldGlowAlpha,
 		};
-		AddChild(_shieldLayer);
+		_underlay = underlay;
+		underlay.Host.AddChild(_shieldLayer);
 		_shieldLayer.Bind(_shields, _screen.Position);
 		if (_log)
 		{
@@ -242,6 +245,7 @@ public partial class IconPusher : Node
 	private void GuardShields(float dt)
 	{
 		PublishShieldRects();
+		_underlay?.SetActive(_shields.Any);
 		if (_guardRead is not null && _guardRead.IsCompleted)
 		{
 			bool ok = _guardRead.Status == TaskStatus.RanToCompletion && _guardRead.Result;
@@ -428,6 +432,11 @@ public partial class IconPusher : Node
 
 	private void OnUltCast(PetMode mode)
 	{
+		if (_shieldLayer is not null && _fx is not null)
+		{
+			// The shields this ultimate leaves wear its ring's color.
+			_shieldLayer.Color = _fx.ModeColor(mode);
+		}
 		_sweeping = false;
 		RequestRead(forBarrier: true);
 	}

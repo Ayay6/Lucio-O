@@ -204,7 +204,8 @@ state machine class).
   override `MuzzleLocal` to point at its horn
 - No afterimages or speed lines (user feedback: too dizzying); motion is conveyed only by the shoe glow
 - All sizes are multiples of `BodyRadius`
-- **Sound barrier** (on `UltCast`): one full ring, always green (`BarrierColor`) whatever the mode, grows at
+- **Sound barrier** (on `UltCast`): one full ring in the mode color at the moment of casting (speed green, heal yellow;
+  `FxLayer.ModeColor`), grows at
   `BarrierSpeed` from the speaker's position at the moment of casting. Unlike the skill waves its origin
   stays put, so the ring reads as a shockwave rather than a spray. Two fainter echo rings follow behind
   the front; it ends once the echoes have left the window (`SoundBarrier.CoverRadius`, core). It fades
@@ -227,8 +228,11 @@ state machine class).
   slower (`UltSlideDuration`) than a skill push, clamped so the whole icon stays on the primary monitor's
   usable area (`SoundBarrier.Shift`). While the ring runs, skill casts do not push, and a skill push
   still sliding an icon gives way to the barrier
-- **Shields**: each icon the barrier reaches gets a green shield bubble when it lands (`ShieldLayer`, a
-  Node2D IconPusher creates; fades in 0.2 s, out over the last 1 s) and is locked there for
+- **Shields**: each icon the barrier reaches gets a shield bubble in the ultimate's color when it lands
+  (`ShieldLayer`, a Node2D IconPusher creates; fades in 0.2 s, out over the last 1 s). The bubbles draw in
+  `DesktopUnderlay` (src/platform), a second transparent, always click-through window slotted directly
+  above the desktop icons and below every app window, so apps cover them (user request); it shrinks to
+  1 px while no shield is up, so it costs nothing idle and is locked there for
   `ShieldSeconds` (5 s). Explorer cannot be told to refuse a drag, so the pet's own window takes the
   click instead: IconPusher sends the shielded rectangles (`ShieldRectsChanged`) to `DesktopWindow`, which
   stops being click-through while the cursor is on one and the window under it is the desktop's list view

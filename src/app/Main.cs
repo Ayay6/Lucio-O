@@ -61,7 +61,10 @@ public partial class Main : Node2D
 		_pet.Start(new Rect2(Vector2.Zero, _window.ScreenRect.Size));
 		_view.Bind(_pet);
 		_fx.Bind(_pet, _view);
-		_iconPusher.Bind(_pet, _fx, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		var underlay = new DesktopUnderlay { Name = "DesktopUnderlay" };
+		AddChild(underlay);
+		underlay.Begin(_window.ScreenRect);
+		_iconPusher.Bind(_pet, _fx, underlay, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 		_iconPusher.ShieldRectsChanged += _window.SetBlockedRects;
 

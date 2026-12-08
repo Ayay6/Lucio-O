@@ -30,6 +30,16 @@ internal static class NativeMethods
 	public const uint MemRelease = 0x8000;
 	public const uint PageReadWrite = 0x04;
 	public const uint GaRoot = 2;
+	public const long WsExTopmost = 0x00000008;
+	public const long WsExAppWindow = 0x00040000;
+	public const uint GwHwndPrev = 3;
+	public static readonly IntPtr HwndNoTopmost = new(-2);
+	public const uint SwpNoSize = 0x0001;
+	public const uint SwpNoMove = 0x0002;
+	public const uint SwpNoActivate = 0x0010;
+	public const uint SwpNoOwnerZOrder = 0x0200;
+	public const int SwHide = 0;
+	public const int SwShowNoActivate = 4;
 
 	public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -82,6 +92,17 @@ internal static class NativeMethods
 
 	[DllImport("user32.dll")]
 	public static extern IntPtr WindowFromPoint(Point point);
+
+	[DllImport("user32.dll")]
+	public static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static extern bool ShowWindow(IntPtr hWnd, int command);
 
 	public const int VkLButton = 0x01;
 
