@@ -193,7 +193,8 @@ company instead:
 - It only sits on edges that face up (normal at least `CompanionSitNormal` up: the floor, window
   tops). On a wall it slides down; under a ceiling (normal more than `CompanionLetGoNormal` down) it lets
   go and drops (`PetBody.LetGo`). So it never rides walls or ceilings on the way home either
-- The user can still drag it anywhere: put down, it stays on the first edge it can sit on
+- The user can still drag it anywhere. Let go, it is not thrown: it drops straight down and stays on
+  the first edge below it can sit on (a window top or the floor)
   (`CompanionReturnHomeAfter` > 0 sends it home after that long). A click is a small hop on the spot
 - Switching back to Dynamic lifts the caps and the pet sets off again; the first cast comes a little
   later, as at startup

@@ -227,6 +227,11 @@ public partial class PetController : Node
 			return;
 		}
 
+		if (PlayStyle == PlayStyle.Companion)
+		{
+			// Companion is not tossed around: let go, it drops straight down onto the first edge below.
+			_body.Velocity = Vector2.Zero;
+		}
 		_body.Throw();
 		_restOnLanding = true;
 		ChangeState(Locomotion.Airborne);
