@@ -51,6 +51,8 @@ public partial class PetController : Node
 	private Locomotion _beforeGrab;
 	/// <summary>Set by a throw/drop: the next landing starts a rest, so a pet put on a window stays there a while.</summary>
 	private bool _restOnLanding;
+	/// <summary>Companion was let go beside a wall and is hopping onto it: on landing it heads home.</summary>
+	private bool _snapToWall;
 	private bool _log;
 	private float _untilCast;
 	private float _sinceCast;
@@ -233,8 +235,23 @@ public partial class PetController : Node
 
 		if (PlayStyle == PlayStyle.Companion)
 		{
-			// Companion is not tossed around: let go, it drops straight down onto the first edge below.
+			// Companion is not tossed around. Next to a wall (a window side or a screen edge) it hops onto
+			// it and slides down it home; with nothing beside it, it drops straight down.
 			_body.Velocity = Vector2.Zero;
+			_snapToWall = false;
+			MotionTuning t = RequireTuning();
+			float left = _body.World.CastHorizontal(_body.Position, -1, null);
+			float right = _body.World.CastHorizontal(_body.Position, 1, null);
+			int side = left <= right ? -1 : 1;
+			if (Mathf.Min(left, right) <= t.CompanionWallSnapDistance)
+			{
+				_body.Velocity = new Vector2(side * t.CompanionWallSnapSpeed, 0f);
+				_snapToWall = true;
+				if (_log)
+				{
+					GD.Print($"[companion] let go beside a wall: side={side} gap={Mathf.Min(left, right):F0}");
+				}
+			}
 		}
 		_body.Throw();
 		_restOnLanding = true;
@@ -297,7 +314,13 @@ public partial class PetController : Node
 				if (_restOnLanding)
 				{
 					_restOnLanding = false;
-					if (companion)
+					bool snapped = _snapToWall;
+					_snapToWall = false;
+					if (companion && snapped)
+					{
+						_companion!.GoHome();
+					}
+					else if (companion)
 					{
 						_companion!.NotifyDropped();
 					}

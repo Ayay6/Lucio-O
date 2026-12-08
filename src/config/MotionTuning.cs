@@ -146,4 +146,11 @@ public partial class MotionTuning : Resource
 	[Export] public float CompanionLetGoNormal { get; set; } = 0.3f;
 	/// <summary>Landing after a drop of more than this share of the screen height raises a puff of dust.</summary>
 	[Export] public float CompanionDustDropShare { get; set; } = 0.5f;
+	/// <summary>
+	/// Let go within this many px (horizontal gap) of a wall, a window side or a screen edge, it sidles
+	/// onto that wall and slides down it home instead of dropping.
+	/// </summary>
+	[Export] public float CompanionWallSnapDistance { get; set; } = 140f;
+	/// <summary>Sideways speed (px/s) of that short hop onto the wall.</summary>
+	[Export] public float CompanionWallSnapSpeed { get; set; } = 700f;
 }
