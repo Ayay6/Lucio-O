@@ -190,8 +190,11 @@ company instead:
 - Arrival needs no snapping: `PetBody.SpeedLimit` is capped at `Homing.ArrivalSpeed` (v = sqrt(2ad),
   with a = `CompanionArriveBraking` × Braking) for the distance left, so ordinary braking eases it to a
   stop on the spot. There it rests (`PetBody.Resting`) facing the screen center
-- Put down on a floor or a window top it stays there (`CompanionReturnHomeAfter` > 0 sends it home
-  after that long); thrown onto a wall or the ceiling it heads home. A click is a small hop on the spot
+- It only sits on edges that face up (normal at least `CompanionSitNormal` up: the floor, window
+  tops). On a wall it slides down; under a ceiling (normal more than `CompanionLetGoNormal` down) it lets
+  go and drops (`PetBody.LetGo`). So it never rides walls or ceilings on the way home either
+- The user can still drag it anywhere: put down, it stays on the first edge it can sit on
+  (`CompanionReturnHomeAfter` > 0 sends it home after that long). A click is a small hop on the spot
 - Switching back to Dynamic lifts the caps and the pet sets off again; the first cast comes a little
   later, as at startup
 - In the menu, "Pause icon pushing" and "Auto ultimate" are greyed out in Companion mode

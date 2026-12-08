@@ -8,8 +8,9 @@ namespace LucioO.Pet.Logic;
 /// Companion mode's behaviour: ride home (the floor near the bottom-right corner) and stay there.
 /// Like <see cref="WanderBrain"/> it only expresses intent (direction, a speed cap, resting); PetBody's
 /// acceleration and braking turn that into smooth motion, so it eases into the stop instead of snapping.
-/// No jumps, turns, casts or ultimate. Put down on a floor or window top, it stays there (or heads home
-/// after <see cref="MotionTuning.CompanionReturnHomeAfter"/> seconds).
+/// No jumps, turns, casts or ultimate. It only sits on edges that face up (the floor, window tops): on a
+/// wall it slides down, under a ceiling it drops. Put down anywhere, it stays on the first such edge (or
+/// heads home after <see cref="MotionTuning.CompanionReturnHomeAfter"/> seconds).
 /// </summary>
 public sealed class CompanionBrain
 {
@@ -17,6 +18,7 @@ public sealed class CompanionBrain
 	private Vector2 _home;
 	private Vector2 _center;
 	private bool _goingHome;
+	private bool _letGo;
 	private float _untilReturn;
 
 	public CompanionBrain(MotionTuning tuning)
@@ -46,21 +48,23 @@ public sealed class CompanionBrain
 	}
 
 	/// <summary>
-	/// The user put the pet down and it landed: stay there (see the class summary) if that is something
-	/// to sit on, a floor or a window top. Thrown onto a wall or the ceiling it heads home instead of
-	/// clinging there.
+	/// The user put the pet down and it landed: it stays wherever it can sit, a floor or a window top.
+	/// On a wall it slides down, and from a ceiling it lets go and drops, until it is on one
+	/// (see <see cref="Step"/>).
 	/// </summary>
-	public void NotifyDropped(PetBody body)
+	public void NotifyDropped()
 	{
-		if (body.Normal.Y > -0.7f)
-		{
-			_goingHome = true;
-			Settled = false;
-			return;
-		}
 		_goingHome = false;
 		Settled = false;
 		_untilReturn = _t.CompanionReturnHomeAfter;
+	}
+
+	/// <summary>Set when the pet is under a ceiling: the controller should let it drop (then false again).</summary>
+	public bool ConsumeLetGo()
+	{
+		bool letGo = _letGo;
+		_letGo = false;
+		return letGo;
 	}
 
 	public void Step(PetBody body, bool onSurface, float dt)
@@ -80,10 +84,25 @@ public sealed class CompanionBrain
 			return;
 		}
 
+		// Companion only sits on edges that face up. Under a ceiling it drops; on a wall it slides down
+		// (round a window's bottom corner PetBody drops it, at the screen's floor it arrives).
+		if (body.Normal.Y > _t.CompanionLetGoNormal)
+		{
+			_letGo = true;
+			Settled = false;
+			return;
+		}
+		if (body.Normal.Y > -_t.CompanionSitNormal)
+		{
+			SlideDown(body);
+			return;
+		}
+
 		if (!_goingHome)
 		{
 			// Brake to a stop where it is.
 			body.Resting = true;
+			body.SpeedLimit = float.PositiveInfinity;
 			if (!Settled && Mathf.Abs(body.SpeedAlongPath) < 1f)
 			{
 				Settled = true;
@@ -94,7 +113,10 @@ public sealed class CompanionBrain
 		body.Resting = false;
 		if (body.Surface != body.World.Room)
 		{
-			LeaveWindow(body);
+			// On a window top: ride toward home until it runs off the edge (or down the side, above).
+			body.SpeedLimit = float.PositiveInfinity;
+			float want = _home.X >= body.Position.X ? 1f : -1f;
+			body.Direction = body.Tangent.X * want >= 0f ? 1 : -1;
 			return;
 		}
 
@@ -115,21 +137,14 @@ public sealed class CompanionBrain
 		body.SpeedLimit = Homing.ArrivalSpeed(Mathf.Abs(d), _t.Braking * _t.CompanionArriveBraking);
 	}
 
-	/// <summary>
-	/// On a window: ride toward home along its top, or down its side; rounding its bottom corner drops it
-	/// off (PetBody never rides under a window), and it lands on whatever is below.
-	/// </summary>
-	private void LeaveWindow(PetBody body)
+	/// <summary>Rides downward along a wall (or a corner), keeping its way where the wall levels out.</summary>
+	private static void SlideDown(PetBody body)
 	{
+		body.Resting = false;
 		body.SpeedLimit = float.PositiveInfinity;
-		if (Mathf.Abs(body.Normal.Y) > 0.7f)
+		if (Mathf.Abs(body.Tangent.Y) > 0.05f)
 		{
-			float want = _home.X >= body.Position.X ? 1f : -1f;
-			body.Direction = body.Tangent.X * want >= 0f ? 1 : -1;
-		}
-		else
-		{
-			body.Direction = body.Tangent.Y >= 0f ? 1 : -1;
+			body.Direction = body.Tangent.Y > 0f ? 1 : -1;
 		}
 	}
 }

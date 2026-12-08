@@ -294,6 +294,15 @@ public sealed class PetBody
 		SquashVelocity -= _t.JumpStretchImpulse;
 	}
 
+	/// <summary>Drops off the surface with no kick, keeping the riding speed (gravity takes over).</summary>
+	public void LetGo()
+	{
+		SurfacePoint here = Surface.Sample(S);
+		Velocity = here.Tangent * SpeedAlongPath;
+		Position = here.Position + here.Normal;
+		Normal = Vector2.Zero;
+	}
+
 	/// <summary>Turns to face <paramref name="point"/> (e.g. the screen center when settling at home).</summary>
 	public void FaceToward(Vector2 point)
 	{

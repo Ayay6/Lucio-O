@@ -140,4 +140,8 @@ public partial class MotionTuning : Resource
 	[Export] public float CompanionArriveTolerance { get; set; } = 3f;
 	/// <summary>Put down elsewhere, it heads home after this many seconds; 0 = it stays where it was put.</summary>
 	[Export] public float CompanionReturnHomeAfter { get; set; } = 0f;
+	/// <summary>An edge counts as something to sit on when its normal points this much up (-Y); anything less, it slides down.</summary>
+	[Export] public float CompanionSitNormal { get; set; } = 0.7f;
+	/// <summary>Under an edge whose normal points this much down it lets go and drops.</summary>
+	[Export] public float CompanionLetGoNormal { get; set; } = 0.3f;
 }

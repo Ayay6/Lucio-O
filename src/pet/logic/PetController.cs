@@ -247,6 +247,11 @@ public partial class PetController : Node
 			// No wandering, mode flips, casts or ultimate: it just goes home and stays.
 			bool wasSettled = _companion!.Settled;
 			_companion.Step(_body, IsOnSurface, dt);
+			if (_companion.ConsumeLetGo() && IsOnSurface)
+			{
+				_body.LetGo();
+				ChangeState(Locomotion.Airborne);
+			}
 			if (_log && !wasSettled && _companion.Settled)
 			{
 				GD.Print($"[companion] settled at={_body.Position} surface={_body.Surface.Id} facing={_body.Facing}");
@@ -285,7 +290,7 @@ public partial class PetController : Node
 					_restOnLanding = false;
 					if (companion)
 					{
-						_companion!.NotifyDropped(_body);
+						_companion!.NotifyDropped();
 					}
 					else
 					{
