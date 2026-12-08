@@ -127,8 +127,11 @@ public partial class MotionTuning : Resource
 	[Export] public Vector2 RestAfterDrop { get; set; } = new(1f, 2f);
 
 	[ExportGroup("Companion")]
-	/// <summary>Home is on the floor this far (px) from the right edge of the usable area, about two icon columns.</summary>
-	[Export] public float CompanionHomeFromRight { get; set; } = 260f;
+	/// <summary>
+	/// Home is on the floor this share of the usable width left of its right edge (0.1 = about two icon
+	/// columns at 2560 px), so it lands in about the same spot on any screen size.
+	/// </summary>
+	[Export] public float CompanionHomeFromRight { get; set; } = 0.1f;
 	/// <summary>Riding speed on the way home, as a share of the cruise speed.</summary>
 	[Export] public float CompanionSpeedFactor { get; set; } = 0.75f;
 	/// <summary>Share of Braking planned for the stop at home, so it eases in rather than stopping hard.</summary>

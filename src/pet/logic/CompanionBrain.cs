@@ -30,7 +30,7 @@ public sealed class CompanionBrain
 	/// <summary>Companion mode began: head home from wherever the pet is. Arguments are window-local.</summary>
 	public void Begin(Rect2 room)
 	{
-		_home = new Vector2(room.End.X - _t.CompanionHomeFromRight, room.End.Y);
+		_home = new Vector2(room.End.X - _t.CompanionHomeFromRight * room.Size.X, room.End.Y);
 		_center = room.GetCenter();
 		_goingHome = true;
 		Settled = false;

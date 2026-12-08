@@ -183,7 +183,8 @@ company instead:
 
 - `CompanionBrain` replaces `WanderBrain`: no jumps, turns, zigzags, automatic mode flips, skill casts
   or ultimate (the charge pauses where it is), so nothing is ever pushed
-- It rides home: the floor `CompanionHomeFromRight` (260 px) left of the usable area's right edge,
+- It rides home: the floor `CompanionHomeFromRight` (10% of the usable width, so the same spot on any
+  screen; 256 px at 2560) left of the usable area's right edge,
   along the shorter way round the room at `CompanionSpeedFactor` of cruise speed. On a window it rides
   toward home along the top, or down the side, until rounding the bottom corner drops it off
 - Arrival needs no snapping: `PetBody.SpeedLimit` is capped at `Homing.ArrivalSpeed` (v = sqrt(2ad),
