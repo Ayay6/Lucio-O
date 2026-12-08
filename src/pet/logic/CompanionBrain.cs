@@ -59,13 +59,6 @@ public sealed class CompanionBrain
 		_untilReturn = _t.CompanionReturnHomeAfter;
 	}
 
-	/// <summary>The pet was let go next to a wall and caught it: slide down and ride home.</summary>
-	public void GoHome()
-	{
-		_goingHome = true;
-		Settled = false;
-	}
-
 	/// <summary>Set when the pet is under a ceiling: the controller should let it drop (then false again).</summary>
 	public bool ConsumeLetGo()
 	{

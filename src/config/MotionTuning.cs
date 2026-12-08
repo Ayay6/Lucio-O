@@ -148,7 +148,8 @@ public partial class MotionTuning : Resource
 	[Export] public float CompanionDustDropShare { get; set; } = 0.5f;
 	/// <summary>
 	/// Let go within this many px (horizontal gap) of a wall, a window side or a screen edge, it sidles
-	/// onto that wall and slides down it home instead of dropping.
+	/// onto that wall and slides down it (to the floor, or off the window's bottom corner) instead of
+	/// dropping straight down. It stays wherever it ends up.
 	/// </summary>
 	[Export] public float CompanionWallSnapDistance { get; set; } = 140f;
 	/// <summary>Sideways speed (px/s) of that short hop onto the wall.</summary>

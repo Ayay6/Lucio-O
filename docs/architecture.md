@@ -195,7 +195,8 @@ company instead:
   go and drops (`PetBody.LetGo`). So it never rides walls or ceilings on the way home either
 - The user can still drag it anywhere. Let go, it is not thrown. If a wall is beside it (a window
   side or a screen edge within `CompanionWallSnapDistance`, found with `SurfaceWorld.CastHorizontal`)
-  it hops sideways onto it (`CompanionWallSnapSpeed`), slides down it and rides home (user request).
+  it hops sideways onto it (`CompanionWallSnapSpeed`) and slides down it until it lands on something
+  it can sit on, then stays there (user request).
   Otherwise it drops straight down and stays on the first edge below it can sit on (a window top or the
   floor). Gravity speeds the drop up as usual
   and the landing squash gives a small bounce; after a drop of more than half the screen height
