@@ -213,6 +213,26 @@ state machine class).
   thinning to 55% as it crosses the screen (`BarrierFadeIn`, `BarrierFadePower`, `BarrierTaper`),
   premultiplied for the PremultAlpha material. Tuned in the "Sound barrier (ultimate)" export group
 
+- **Music notes** (`src/pet/fx/NoteLayer.cs`, a Node2D next to FxLayer): every 20-40 s (`BurstInterval`) a
+  burst of 3 notes (♪ or ♫, drawn with primitives: oval head, stem, flag or beam) leaves the top of the
+  head (`PetView.HeadTopPosition`), rises 2.2 body radii with a sway, pops in and fades out over 2.4 s.
+  Decorative only; 8 pooled notes, premultiplied colors, no per-frame allocation. `Burst(n)` starts one
+  on demand. Hidden and paused with the pet
+
+- **Groove / headphones**: the logic decides when. `WanderBrain` starts a groove every 20-40 s
+  (`MotionTuning.GrooveInterval`) once the pet is on a surface, lasting 6-10 s (`GrooveDuration`). While
+  grooving it plans no hops, turns or zigzags, and `PetBody.GrooveSpeedFactor` (`GrooveSpeedFactor`,
+  0.35) lowers the target speed, so it slows down through the normal acceleration/damping (rule 7) and
+  composes with the heal-mode factor. Resting, being grabbed or a click ends it. `PetSnapshot.Grooving`
+  tells the view: FrogView puts on white headphones (off-white band and cups, light grey rim and
+  cushions). The free arm reaches up to the ear first (`HeadphonesReachTime`), the headphones then drop
+  in from above (or lift off) over `HeadphonesTransition` (0.4 s), and the hand lingers
+  `HeadphonesReachHold` before swinging back down, and nods the
+  head to `HeadphonesBeatRate` (2 Hz, `GrooveNod`). While fully on the cups pulse to the beat and
+  NoteLayer pops a small vibrating note out of one ear and then the other every 0.5 s.
+  `PetView.Headphones` (0..1) and `Left/RightEarPosition` are how the effect layer knows; art without
+  headphones leaves them at 0. Body colors stay fixed: the headphones are white, not the mode color
+
 ## 5c. Pushing desktop icons (src/pet/fx/IconPusher.cs + src/platform/DesktopIcons.cs)
 
 - On every `SkillCast`: read the desktop icons (explorer's SysListView32, positions read through a

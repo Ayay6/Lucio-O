@@ -26,6 +26,16 @@ public partial class PetView : Node2D
 	public Vector2 MuzzlePosition { get; private set; }
 	/// <summary>Unit direction the weapon points, in window coordinates.</summary>
 	public Vector2 MuzzleDirection { get; private set; } = Vector2.Right;
+	/// <summary>The top of the head in window coordinates, for effects that rise from it (music notes).</summary>
+	public Vector2 HeadTopPosition { get; private set; }
+	/// <summary>
+	/// How far the pet has its headphones on, 0 (off) to 1 (on, grooving). Art without headphones leaves it 0;
+	/// effects use it to make notes pulse around the ears.
+	/// </summary>
+	public float Headphones { get; protected set; }
+	/// <summary>Where the ears are in window coordinates (the headphone cups), for effects around them.</summary>
+	public Vector2 LeftEarPosition { get; private set; }
+	public Vector2 RightEarPosition { get; private set; }
 
 	private const int RegionSegments = 16;
 	private readonly Vector2[] _region = new Vector2[RegionSegments];
@@ -68,6 +78,9 @@ public partial class PetView : Node2D
 		var flip = new Vector2(_current.Facing, 1f);
 		MuzzlePosition = Position + (muzzle * flip).Rotated(RenderedRotation);
 		MuzzleDirection = (Vector2.FromAngle(MuzzleAngleLocal) * flip).Rotated(RenderedRotation);
+		HeadTopPosition = Position + (HeadTopLocal * flip).Rotated(RenderedRotation);
+		LeftEarPosition = Position + (EarLocal * new Vector2(-1f, 1f)).Rotated(RenderedRotation);
+		RightEarPosition = Position + EarLocal.Rotated(RenderedRotation);
 
 		(Vector2 hitCenter, float hitRadius) = HitCircle();
 		Vector2 center = Position + hitCenter.Rotated(RenderedRotation);
@@ -95,6 +108,12 @@ public partial class PetView : Node2D
 	/// circle (e.g. a tall sprite) overrides this so the whole figure can be grabbed.
 	/// </summary>
 	protected virtual (Vector2 Center, float Radius) HitCircle() => (Vector2.Zero, BodyRadius * HitRadiusScale);
+
+	/// <summary>The top of the head in the pet's local frame before the facing flip. Default: the top of the body circle.</summary>
+	protected virtual Vector2 HeadTopLocal => new(0f, -BodyRadius);
+
+	/// <summary>The right ear in the pet's local frame (the left one mirrors it). Default: the side of the body circle.</summary>
+	protected virtual Vector2 EarLocal => new(BodyRadius, 0f);
 
 	/// <summary>
 	/// Where the held weapon emits, in the pet's local frame before the facing flip (travel is +X).

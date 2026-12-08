@@ -22,6 +22,7 @@ public partial class Main : Node2D
 	private PetInput _input = null!;
 	private WindowTracker _windows = null!;
 	private FxLayer _fx = null!;
+	private NoteLayer _notes = null!;
 	private IconPusher _iconPusher = null!;
 	/// <summary>This run turned "Align icons to grid" off and must turn it back on.</summary>
 	private bool _gridSnapSuspended;
@@ -56,6 +57,7 @@ public partial class Main : Node2D
 		_input = GetNode<PetInput>("PetInput");
 		_windows = GetNode<WindowTracker>("WindowTracker");
 		_fx = GetNode<FxLayer>("FxLayer");
+		_notes = GetNode<NoteLayer>("NoteLayer");
 		_iconPusher = GetNode<IconPusher>("IconPusher");
 		_menu = GetNode<PetMenu>("PetMenu");
 
@@ -68,6 +70,7 @@ public partial class Main : Node2D
 		AddChild(underlay);
 		underlay.Begin(_window.ScreenRect);
 		_iconPusher.Bind(_pet, _fx, underlay, _view.BodyRadius, _window.ScreenRect, _window.NativeOffset);
+		_notes.Bind(_view);
 		_iconPusher.IconsPushed += _pet.FeedUlt;
 		_iconPusher.ShieldRectsChanged += _window.SetBlockedRects;
 
@@ -247,9 +250,11 @@ public partial class Main : Node2D
 		_pet.ProcessMode = mode;
 		_view.ProcessMode = mode;
 		_fx.ProcessMode = mode;
+		_notes.ProcessMode = mode;
 		_input.ProcessMode = mode;
 		_view.Visible = !hidden;
 		_fx.Visible = !hidden;
+		_notes.Visible = !hidden;
 		if (hidden)
 		{
 			_window.ClearInteractiveRegion();

@@ -104,6 +104,9 @@ public partial class PetController : Node
 		{
 			_brain.EndRest(_body);
 		}
+		// A click wakes it from the music too.
+		_brain.EndGroove();
+		_body.GrooveSpeedFactor = 1f;
 		Jump(_body, _brain.PlanForClick(_body));
 	}
 
@@ -132,6 +135,8 @@ public partial class PetController : Node
 			return;
 		}
 		_beforeGrab = Locomotion;
+		_brain?.EndGroove();
+		_body.GrooveSpeedFactor = 1f;
 		_body.BeginDrag(cursor);
 		ChangeState(Locomotion.Dragged);
 		Grabbed?.Invoke();
@@ -242,6 +247,7 @@ public partial class PetController : Node
 		{
 			UltCharge = _ult.Charge,
 			UltWindUp = _ult.WindUpProgress(tuning.UltWindUpSeconds),
+			Grooving = _brain.IsGrooving,
 		};
 		Ticked?.Invoke(Snapshot);
 	}
