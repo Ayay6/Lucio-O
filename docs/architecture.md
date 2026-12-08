@@ -286,6 +286,11 @@ state machine class).
 - One `PopupMenu` serves both the tray icon (either button) and a right-click on the pet: "Pause icon
   pushing", "Hide frog", "Auto ultimate" (on by default, 5a), "Quit", plus the "Restore desktop icons"
   submenu (5c). It only reports choices; `Main` wires them up
+- Menu language: English or Chinese. Only the menu and its dialogs are translated (`MenuText` holds every
+  string); logs and docs stay English. A "Language" submenu offers Auto / 中文 / English, saved in
+  `user://settings.cfg`. Auto (the default) follows the Windows display language
+  (`CultureInfo.CurrentUICulture`: any `zh` culture means Chinese, anything else English;
+  `MenuLanguage` in src/core, unit tested). Switching relabels the open menu in place, no restart
 - The menu is the native Windows popup menu (`PreferNativeMenu`): the pet window never takes focus, and a
   native menu tracks the mouse and closes on an outside click without it
 - Godot's screen coordinates start at the top-left of all monitors together; the native menu uses

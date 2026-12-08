@@ -167,14 +167,14 @@ public partial class Main : Node2D
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
 		{
-			PetMenu.ShowMessage($"Could not read the snapshot: {e.Message}");
+			PetMenu.ShowMessage(MenuText.CouldNotReadSnapshot(e.Message));
 			return;
 		}
 
 		(int Placed, int Missing)? result = _iconPusher.Restore(snapshot);
 		PetMenu.ShowMessage(result is { } r
-			? $"Put {r.Placed} icons back." + (r.Missing > 0 ? $" {r.Missing} icons from the snapshot are no longer on the desktop." : "")
-			: "Could not reach the desktop. Is Explorer running?");
+			? MenuText.Restored(r.Placed, r.Missing)
+			: MenuText.CouldNotReachDesktop);
 	}
 
 	private void OnPushingPausedChanged(bool paused) => _iconPusher.Enabled = !paused;
