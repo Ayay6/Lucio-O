@@ -236,6 +236,10 @@ state machine class).
   px from where it landed back there, touching no other icon. Skill waves skip
   shielded icons. "Pause icon pushing" also stops the lock. `IconShields` (core, unit tested) keeps the
   timing and the lock rule
+- **A push never lands on another icon** (`PushRoom.Fit`, core): the push is shortened in `PushRoomStep`
+  (8 px) steps until the icon's target rectangle overlaps no other icon's current or target rectangle,
+  or dropped. Explorer un-overlaps icons by itself the next time the user drops one, so an overlap left
+  by the pet made icons it never pushed jump (and quitting did not put those back)
 - Intermediate slide frames use `LVM_SETITEMPOSITION` (cheap); **the final position must go through the
   shell's `IFolderView::SelectAndPositionItems`** (`src/platform/win32/ShellInterop.cs`): changing only
   the list-view control leaves explorer's own layout unchanged, and the next desktop refresh puts the

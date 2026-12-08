@@ -72,8 +72,8 @@ public partial class IconPusher : Node
 	[Export] public float ShieldFillAlpha { get; set; } = 0.03f;
 	[Export] public float ShieldRingAlpha { get; set; } = 0.22f;
 	[Export] public float ShieldGlowAlpha { get; set; } = 0.06f;
-	/// <summary>With --debug-icons: how often (s) to check every icon's list position against explorer's own record.</summary>
-	[Export] public float DebugAuditInterval { get; set; } = 2f;
+	/// <summary>A push that would land on another icon is shortened in steps of this many px until it does not.</summary>
+	[Export] public float PushRoomStep { get; set; } = 8f;
 	/// <summary>Startup snapshots other than each day's first are deleted after this many days.</summary>
 	[Export] public int SnapshotKeepDays { get; set; } = 14;
 	/// <summary>A pushed icon still counts as where the pet left it within this many pixels (explorer may nudge it).</summary>
@@ -89,6 +89,8 @@ public partial class IconPusher : Node
 	private readonly List<bool> _hit = new();
 	/// <summary>The icons' bounds for picking the ultimate's nearest ones; kept so the pick does not allocate a list.</summary>
 	private readonly List<Rect2> _barrierBounds = new();
+	/// <summary>Where each read icon is or is being pushed to, so a push never lands on another icon.</summary>
+	private readonly List<Rect2> _occupied = new();
 	/// <summary>Icons sliding right now, by list index, and where each one lands.</summary>
 	private readonly Dictionary<int, Vector2> _sliding = new();
 	private PetController? _pet;
@@ -130,9 +132,7 @@ public partial class IconPusher : Node
 	private readonly Dictionary<int, Vector2> _shieldAnchors = new();
 	/// <summary>Shields were added or cleared since <see cref="ShieldRectsChanged"/> last fired.</summary>
 	private bool _shieldsDirty;
-	private float _untilAudit;
 	private bool _auditButtonDown;
-	private readonly List<DesktopIcon> _auditIcons = new();
 	private readonly List<Rect2> _shieldRects = new();
 	private bool _log;
 	/// <summary>
@@ -231,7 +231,7 @@ public partial class IconPusher : Node
 		}
 		FinishSlides();
 		GuardShields((float)delta);
-		AuditShellSync((float)delta);
+		LogButton();
 	}
 
 	/// <summary>
@@ -285,14 +285,13 @@ public partial class IconPusher : Node
 	}
 
 	/// <summary>
-	/// Debug only (--debug-icons). An icon moved with LVM_SETITEMPOSITION alone is put back by explorer the
-	/// next time it re-applies its own layout (a user drag can trigger that), so every icon whose list
-	/// position differs from explorer's record is printed, plus each press and release of the left button
-	/// to line those jumps up with the user's drags.
+	/// Debug only (--debug-icons): prints each press and release of the left button with the time, to line
+	/// up icons jumping with the user's own drags. (A per-icon comparison with explorer's record ran here in
+	/// one test build; it found no difference and its synchronous calls into explorer cost the pet frames.)
 	/// </summary>
-	private void AuditShellSync(float dt)
+	private void LogButton()
 	{
-		if (!_log || _desktop is null)
+		if (!_log)
 		{
 			return;
 		}
@@ -300,31 +299,7 @@ public partial class IconPusher : Node
 		if (down != _auditButtonDown)
 		{
 			_auditButtonDown = down;
-			GD.Print(down ? "[icons] audit: left button down" : "[icons] audit: left button up");
-		}
-		_untilAudit -= dt;
-		if (_untilAudit > 0f || _sliding.Count > 0)
-		{
-			return;
-		}
-		_untilAudit = DebugAuditInterval;
-		_auditIcons.Clear();
-		if (!_desktop.CollectVisible(_auditIcons))
-		{
-			return;
-		}
-		int differ = 0;
-		foreach (DesktopIcon icon in _auditIcons)
-		{
-			if (_desktop.ShellPosition(icon.Index) is { } shell && shell.DistanceTo(icon.Position) > 0.5f)
-			{
-				differ++;
-				GD.Print($"[icons] audit #{icon.Index}: list {icon.Position}, explorer {shell}");
-			}
-		}
-		if (differ > 0)
-		{
-			GD.Print($"[icons] audit: {differ} of {_auditIcons.Count} icons differ from explorer's record");
+			GD.Print($"[icons] {Time.GetTimeStringFromSystem()} left button {(down ? "down" : "up")}");
 		}
 	}
 
@@ -498,9 +473,11 @@ public partial class IconPusher : Node
 			}
 		}
 		_hit.Clear();
+		_occupied.Clear();
 		for (int i = 0; i < _icons.Count; i++)
 		{
 			_hit.Add(false);
+			_occupied.Add(_icons[i].Bounds);
 		}
 		bool any = _icons.Count > 0;
 		if (_readForBarrier)
@@ -544,7 +521,7 @@ public partial class IconPusher : Node
 				continue;
 			}
 			_hit[i] = true;
-			Vector2 shift = SoundBarrier.Shift(origin, icon.Bounds, UltPushDistance, _screen);
+			Vector2 shift = PushRoom.Fit(icon.Bounds, SoundBarrier.Shift(origin, icon.Bounds, UltPushDistance, _screen), _occupied, i, PushRoomStep);
 			// A skill slide still running for this icon is replaced by the barrier's (the animator takes over).
 			if (shift.LengthSquared() < 1f)
 			{
@@ -559,6 +536,7 @@ public partial class IconPusher : Node
 			}
 			_sliding[icon.Index] = icon.Position + shift;
 			_shieldOnLanding[icon.Index] = new Rect2(icon.Bounds.Position + shift, icon.Bounds.Size);
+			_occupied[i] = new Rect2(icon.Bounds.Position + shift, icon.Bounds.Size);
 			if (_log)
 			{
 				GD.Print($"[icons] barrier push #{icon.Index} at {icon.Bounds.GetCenter()} by {shift}");
@@ -631,13 +609,14 @@ public partial class IconPusher : Node
 			Vector2 shift = front.Direction * PushDistance * strength * multiplier;
 			// Keep the whole icon on screen.
 			Vector2 bounds = (icon.Bounds.Position + shift).Clamp(_screen.Position, _screen.End - icon.Bounds.Size);
-			shift = bounds - icon.Bounds.Position;
+			shift = PushRoom.Fit(icon.Bounds, bounds - icon.Bounds.Position, _occupied, i, PushRoomStep);
 			if (shift.LengthSquared() < 1f || _sliding.ContainsKey(icon.Index)
 				|| !_desktop!.StartSlide(icon.Index, icon.Position, icon.Position + shift, SlideDuration))
 			{
 				continue;
 			}
 			_sliding[icon.Index] = icon.Position + shift;
+			_occupied[i] = new Rect2(icon.Bounds.Position + shift, icon.Bounds.Size);
 			IconsPushed?.Invoke(1);
 			if (_log)
 			{
