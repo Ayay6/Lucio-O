@@ -51,6 +51,13 @@ public partial class FxLayer : Node2D
 	/// <summary>Faint inner echo rings, spaced this many body radii behind the front.</summary>
 	[Export] public int BarrierEchoes { get; set; } = 2;
 	[Export] public float BarrierEchoSpacing { get; set; } = 1.4f;
+	/// <summary>
+	/// The ring fades like the speaker's waves: in over the first <see cref="BarrierFadeIn"/> of its travel,
+	/// then out as (1 - t)^<see cref="BarrierFadePower"/>, thinning to <see cref="BarrierTaper"/> of its width.
+	/// </summary>
+	[Export] public float BarrierFadeIn { get; set; } = 0.06f;
+	[Export] public float BarrierFadePower { get; set; } = 1.6f;
+	[Export] public float BarrierTaper { get; set; } = 0.55f;
 
 	private struct Wave
 	{
@@ -174,9 +181,8 @@ public partial class FxLayer : Node2D
 
 	private void DrawBarrier(float r)
 	{
-		// Fades a little as it travels so the last part of the screen sees a softer edge.
-		float fade = 1f - 0.5f * Mathf.Clamp(_barrierRadius / Mathf.Max(_barrierCoverRadius, 1f), 0f, 1f);
 		const int Points = 128;
+		float cover = Mathf.Max(_barrierCoverRadius, 1f);
 		for (int k = BarrierEchoes; k >= 0; k--)
 		{
 			float radius = _barrierRadius - k * BarrierEchoSpacing * r;
@@ -184,10 +190,25 @@ public partial class FxLayer : Node2D
 			{
 				continue;
 			}
-			float alpha = fade / (1f + 1.5f * k);
-			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, BarrierColor with { A = BarrierGlowAlpha * alpha }, BarrierGlowWidth * r, true);
-			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, BarrierColor with { A = alpha }, BarrierWidth * r / (1f + k), true);
+			// Same gradient as a speaker wave: a soft fade-in, then fading and thinning as it travels.
+			float t = Mathf.Clamp(radius / cover, 0f, 1f);
+			float fadeIn = BarrierFadeIn > 0f ? Mathf.SmoothStep(0f, 1f, t / BarrierFadeIn) : 1f;
+			float alpha = fadeIn * Mathf.Pow(1f - t, BarrierFadePower) / (1f + 1.5f * k);
+			if (alpha <= 0.002f)
+			{
+				continue;
+			}
+			float width = BarrierWidth * r / (1f + k) * Mathf.Lerp(1f, BarrierTaper, t);
+			// Premultiplied, for the PremultAlpha material (straight colors would add at full brightness).
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(BarrierColor, BarrierGlowAlpha * alpha), BarrierGlowWidth * r * Mathf.Lerp(1f, BarrierTaper, t), true);
+			DrawArc(_barrierOrigin, radius, 0f, Mathf.Tau, Points, Premultiplied(BarrierColor, alpha), width, true);
 		}
+	}
+
+	private static Color Premultiplied(Color color, float alpha)
+	{
+		alpha = Mathf.Clamp(alpha, 0f, 1f);
+		return new Color(color.R * alpha, color.G * alpha, color.B * alpha, alpha);
 	}
 
 	/// <summary>
