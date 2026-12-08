@@ -77,6 +77,11 @@ public partial class FrogView : PetView
 	/// <summary>Glow strength when slow or in the air; full speed on a wall reaches 1.</summary>
 	[Export] public float GlowIdleStrength { get; set; } = 0.35f;
 	[Export] public float GlowAlpha { get; set; } = 0.16f;
+	/// <summary>
+	/// How fast (1/s) the glow turns to lie flat along the surface under the skates. The body leans into
+	/// speed, but the glow stays parallel to the floor or window edge, and turns smoothly round corners.
+	/// </summary>
+	[Export] public float GlowAlignRate { get; set; } = 14f;
 
 	private const int EllipseSegments = 28;
 	private const float Outline = 0.05f;
@@ -100,6 +105,9 @@ public partial class FrogView : PetView
 	private float _aim;
 	private float _aimTarget;
 	private bool _wasAirborne;
+	/// <summary>World angle the skate glow is drawn at; eases toward the surface's angle.</summary>
+	private float _glowAngle;
+	private bool _glowAngleSet;
 
 	protected override Vector2 MuzzleLocal => _muzzleLocal;
 	protected override float MuzzleAngleLocal => _muzzleAngle;
@@ -154,6 +162,13 @@ public partial class FrogView : PetView
 		_wasAirborne = airborne;
 		_aim = Smoothing.ExpDecay(_aim, _aimTarget, AimRate, dt);
 
+		// Off a surface (in the air, held) there is no floor to lie along: follow the body.
+		float glowTarget = snapshot.SurfaceNormal == Vector2.Zero ? rotation : PetBody.RotationForNormal(snapshot.SurfaceNormal);
+		_glowAngle = _glowAngleSet
+			? Smoothing.WrapAngle(Smoothing.ExpDecayAngle(_glowAngle, glowTarget, GlowAlignRate, dt))
+			: glowTarget;
+		_glowAngleSet = true;
+
 		QueueRedraw();
 	}
 
@@ -188,7 +203,8 @@ public partial class FrogView : PetView
 		float tilt = 0.1f * push + 0.04f * stride * push - 0.12f * cast + (held ? 0.35f * _dangle : 0f) + (air ? -0.06f : 0f);
 		Transform2D upper = new Transform2D(0f, hip) * Transform2D.Identity.Rotated(tilt) * new Transform2D(0f, new Vector2(0f, bob) - hip);
 
-		DrawSetTransformMatrix(figure);
+		// The node is turned by the body's rotation (lean included); turn the glow back to the surface's angle.
+		DrawSetTransformMatrix(Transform2D.Identity.Rotated(Smoothing.WrapAngle(_glowAngle - Rotation)) * figure);
 		DrawSkateGlow(r, resting ? 0f : Mathf.Lerp(GlowIdleStrength, 1f, push), push);
 
 		// Back arm sits behind everything else on the upper body.
