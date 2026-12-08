@@ -18,6 +18,10 @@ public partial class PetMenu : Node
 	private const int QuitId = 3;
 	private const int AutoUltId = 4;
 	private const int RestoreOnQuitId = 6;
+	// Submenu entries need explicit ids too: left at -1, Godot gives them their index as id, which can
+	// clash with the ids above once items are inserted before them.
+	private const int RestoreSubmenuId = 9;
+	private const int LanguageSubmenuId = 10;
 	private const int LanguageAutoId = 200;
 	private const int LanguageChineseId = 201;
 	private const int LanguageEnglishId = 202;
@@ -47,8 +51,6 @@ public partial class PetMenu : Node
 	private StatusIndicator _tray = null!;
 	private PopupMenu _restoreMenu = null!;
 	private PopupMenu _languageMenu = null!;
-	private int _restoreItem;
-	private int _languageItem;
 	private readonly List<string> _snapshots = new();
 
 	public bool PushingPaused => _menu.IsItemChecked(_menu.GetItemIndex(PauseId));
@@ -64,8 +66,7 @@ public partial class PetMenu : Node
 		_restoreMenu = new PopupMenu { Name = "Restore", PreferNativeMenu = true };
 		_restoreMenu.IdPressed += OnRestorePressed;
 		_menu.AddChild(_restoreMenu);
-		_restoreItem = _menu.ItemCount;
-		_menu.AddSubmenuNodeItem("", _restoreMenu);
+		_menu.AddSubmenuNodeItem("", _restoreMenu, RestoreSubmenuId);
 		_menu.AddCheckItem("", RestoreOnQuitId);
 		_menu.AddSeparator();
 		_menu.AddCheckItem("", PauseId);
@@ -79,8 +80,7 @@ public partial class PetMenu : Node
 		_languageMenu.AddRadioCheckItem("", LanguageEnglishId);
 		_languageMenu.IdPressed += OnLanguagePressed;
 		_menu.AddChild(_languageMenu);
-		_languageItem = _menu.ItemCount;
-		_menu.AddSubmenuNodeItem("", _languageMenu);
+		_menu.AddSubmenuNodeItem("", _languageMenu, LanguageSubmenuId);
 		_menu.AddSeparator();
 		_menu.AddItem("", QuitId);
 		_menu.IdPressed += OnIdPressed;
@@ -108,12 +108,12 @@ public partial class PetMenu : Node
 	/// <summary>Writes every label in the current language and ticks the chosen language.</summary>
 	private void ApplyText()
 	{
-		_menu.SetItemText(_restoreItem, MenuText.RestoreDesktopIcons);
+		SetText(_menu, RestoreSubmenuId, MenuText.RestoreDesktopIcons);
 		SetText(_menu, RestoreOnQuitId, MenuText.RestoreOnQuit);
 		SetText(_menu, PauseId, MenuText.PausePushing);
 		SetText(_menu, HideId, MenuText.HideFrog);
 		SetText(_menu, AutoUltId, MenuText.AutoUltimate);
-		_menu.SetItemText(_languageItem, MenuText.Language);
+		SetText(_menu, LanguageSubmenuId, MenuText.Language);
 		SetText(_menu, QuitId, MenuText.Quit);
 		SetText(_languageMenu, LanguageAutoId, MenuText.LanguageAuto);
 		SetText(_languageMenu, LanguageChineseId, MenuText.LanguageChinese);
